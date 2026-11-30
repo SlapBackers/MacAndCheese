@@ -44,14 +44,14 @@ The plugin follows the signal in three steps:
 
 | Step | Controls | What it does |
 |---|---|---|
-| **1 Fix the mix** | Unclump, Mono bass | **Unclump** evens out build-ups that come and go (mud blooming in a chorus, harsh cymbal hits) compared with the reference, in 5 bands, mid and side separately. **Mono bass** makes the low end mono below a chosen frequency. |
+| **1 Fix the mix** | Mono bass, Tame, Unclump | **Tame** dips resonances that ring out (soothe-style), only while they ring. **Unclump** evens out build-ups that come and go (mud blooming in a chorus, harsh cymbal hits) compared with the reference, in 5 bands, mid and side separately. **Mono bass** makes the low end mono below a chosen frequency. |
 | **2 Match** | Match | The reference's tone and loudness, computed on the fixed mix. 0 % = your mix, 100 % = fully matched. |
 | **3 Loudness** | Clip → Gain → Limiter | Each knob is **Auto** or manual. Auto clip shaves the peaks, auto gain matches the reference's loudness, auto limiter holds −1 dBTP. With the limiter off, the plugin tells you how much to push into your own limiter. |
 
 - **Level match**: hear the result at your track's own loudness, the fair comparison (louder always sounds better).
 - **Details**: EQ curve, Linear / Natural EQ, Mid / Side EQ, EQ smoothing, Max EQ, Unclump per band (50 % = match the reference, up to 2×), Max boost.
 
-How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**.
+How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**. Why it works this way: **[the mastering philosophy](docs/PHILOSOPHY.md)**.
 
 Re-learn after big mix changes. References and the learned match are saved with your project; loading a *new* reference after reopening needs a new Learn.
 

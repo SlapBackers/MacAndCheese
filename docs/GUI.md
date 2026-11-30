@@ -20,6 +20,11 @@ Plain names for now; fun names come back later as hover explanations.
 | `profile` | Reference | A / B / C | A | top row (slot cards) |
 | `unclump` | Unclump | 0–100 % | 0 % | 1 Fix the mix |
 | `monoBase` | Mono bass | Off, 20–300 Hz | Off | 1 Fix the mix |
+| `tame` | Tame | 0–100 % | 0 % | 1 Fix the mix |
+| `deltaTame`, `deltaUnclump` | Δ (listen to what is removed) | on / off (not automatable) | off | 1 Fix the mix, next to each tab |
+| `tameBottom` … `tameFizz` | Tame per band | 0–100 % (50 % = normal) | 50 % | Details (Tame tab) |
+| `tameSharpness` | Sharpness | 0–100 % | 50 % | Details (Tame tab) |
+| `tameRinging` | Hits ↔ Ringing | 0–100 % | 30 % | Details (Tame tab) |
 | `match` | Match | 0–100 % | 100 % | 2 Match (hero knob) |
 | `clip` / `clipAuto` | Clip | 0–9 dB / Auto | Auto | 3 Loudness |
 | `gain` / `gainAuto` | Gain | −12…+36 dB / Auto | Auto | 3 Loudness |
@@ -78,7 +83,6 @@ Message examples: "Drop up to 3 mastered songs into A, B, C - then press Learn a
 
 ## Coming before v3.0 (leave room, don't detail yet)
 
-- **v2.3 Tame**: knob (50 % = match), delta listen switch, reduction display, in 1 Fix the mix.
 - **v2.4 Character**: a stage between Match and Loudness (Punch, Sag, Drive + console type, Tone).
 - **v2.5**: presets, A+B+C average, "Fix with" reference.
 

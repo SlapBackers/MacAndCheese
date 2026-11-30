@@ -3,8 +3,8 @@
 Matchering takes a finished track and a reference and returns one master. Mac and Cheese splits that process into parts you can hear and control live, and adds a "fix the mix" step in front.
 
 ```
-your track ─► 1 FIX THE MIX ───────────► 2 MATCH ──────────────► 3 LOUDNESS ─────────────────► out
-              Mono bass → Unclump        Match EQ (Mid / Side)   Clip → Gain → Limiter
+your track ─► 1 FIX THE MIX ───────────────► 2 MATCH ──────────────► 3 LOUDNESS ─────────────────► out
+              Mono bass → Tame → Unclump   Match EQ (Mid / Side)   Clip → Gain → Limiter
               (live, per band)           + loudness match        (each Auto or manual)
                     ▲                          ▲                        ▲
                     └────── all driven by what Learn measured on your track and the reference ──┘
@@ -26,6 +26,20 @@ References are analysed the moment you drop them in, from the whole file.
 
 **Mono bass.** A 24 dB/octave high-pass on the Side signal: below the chosen frequency, the low end becomes mono. Off below 20 Hz.
 
+**Tame** (resonances, soothe-style). Some notes ring out: a whistling guitar, a harsh vocal at 3 kHz, a boomy room note. Tame finds them and dips just those frequencies, only while they ring.
+
+1. Every ~11 ms, Mid and Side are analysed with a 2048-point FFT (sqrt-Hann windows, 75 % overlap; 4096 at 88.2/96 kHz).
+2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood. Anything more than 4 dB above it is a resonance.
+3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with its own attack and release.
+
+- **Tame** (main window): how deep it cuts. At 100 %, a resonance is pulled down to its neighbours.
+- **Per band** (Details): where Tame works harder (up to 2×) or softer (0 % = off in that band). 50 % = normal.
+- **Sharpness** (Details): how wide "neighbourhood" is: 1 octave (broad bumps count too, gentle dips) to 1/6 octave (only sharp peaks, narrow notches).
+- **Hits ↔ Ringing** (Details): fast, to catch cymbal and snare hits, or slow, for sustained ringing.
+- **Δ**: hear only what Tame removes. It should sound like ringing, not music.
+- Adds about 43 ms of latency, only while Tame is above 0 %.
+- Unlike Unclump and Match, Tame doesn't use the reference yet (see the [roadmap](../ROADMAP.md)), and the match is computed without it.
+
 **Unclump** (dynamic match, the part Matchering doesn't have). A static EQ can't fix mud that only blooms in the chorus, or cymbals that only bite on some hits. Unclump works on how each band *moves*:
 
 1. Mid and Side are split into 5 bands with phase-aligned Linkwitz-Riley crossovers (they sum back flat): **Bottom** < 120 Hz < **Mud** < 500 Hz < **Body** < 2.5 kHz < **Bite** < 5 kHz < **Fizz**.
@@ -36,7 +50,7 @@ References are analysed the moment you drop them in, from the whole file.
 - **Unclump** sets the overall amount (0 % = off).
 - **Per band** (Details): 50 % = match the reference, 100 % = twice as strong, 0 % = leave that band alone. Cuts go down to −18 dB.
 - **Max boost** (Details): at 0 dB, Unclump only cuts. Above it, a band that dips below the reference can be lifted, up to that amount.
-- The band meters show each band's cut (and boost) live.
+- The band meters show each band's cut (and boost) live; **Δ** plays only what Unclump removes.
 
 The match (step 2) is computed on the **fixed** track, so the EQ doesn't try to correct what Unclump already handled.
 
@@ -82,6 +96,7 @@ The references' analysis, the learned match and Unclump's statistics are saved i
 | Learn, slots, parameters, audio chain | [`Source/PluginProcessor.cpp`](../Source/PluginProcessor.cpp) |
 | Matchering port (spectra, smoothing, EQ curve, correction passes) | [`Source/Core/Matcher.cpp`](../Source/Core/Matcher.cpp) |
 | Mono bass, Unclump | [`Source/Core/Prep.h`](../Source/Core/Prep.h) |
+| Tame | [`Source/Core/Tame.h`](../Source/Core/Tame.h) |
 | Live EQ engine | [`Source/Core/PartitionedConvolver.h`](../Source/Core/PartitionedConvolver.h) |
 | Clipper, limiter, true peak | [`ClipOnly2.h`](../Source/Core/ClipOnly2.h), [`HyraxLimiter.h`](../Source/Core/HyraxLimiter.h), [`TruePeak.h`](../Source/Core/TruePeak.h) |
 | Tests (synthetic songs through the whole plugin) | [`Tools/flowtest.cpp`](../Tools/flowtest.cpp) |

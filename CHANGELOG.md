@@ -2,6 +2,16 @@
 
 Download the plugin from the [Releases page](https://github.com/SlapBackers/MacAndCheese/releases).
 
+## v2.3.0 — Tame
+
+- **Tame**: soothe-style resonance taming in 1 Fix the mix (Mono bass → Tame → Unclump). It dips narrow peaks that ring out above the surrounding spectrum, only while they ring, at most 12 dB.
+  - Main window: Tame knob, and a display with two tabs: Tame (live cut curve) and Unclump (band meters).
+  - Details: Tame per band, Sharpness (broad dips ↔ narrow notches), Hits ↔ Ringing.
+  - Adds about 43 ms of latency, only while Tame is on.
+- **Δ listening** on Tame and on Unclump: hear only what each removes.
+- New page: [the mastering philosophy behind Mac and Cheese](docs/PHILOSOPHY.md).
+- Code: one shared FFT helper instead of two copies.
+
 ## v2.2.3 — Windows and Linux
 
 - **Windows and Linux builds**, next to macOS. GitHub builds and tests all three on every release; the Windows and Linux builds are new and **not yet tested in a DAW**: feedback welcome.

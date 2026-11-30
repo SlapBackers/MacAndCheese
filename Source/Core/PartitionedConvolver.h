@@ -10,6 +10,7 @@
 #pragma once
 
 #include <juce_dsp/juce_dsp.h>
+#include "Fft.h"
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -37,8 +38,8 @@ public:
         bins = blockSize + 1;
         numParts = juce::jmax (1, (maxIrLength + blockSize - 1) / blockSize);
         crossfadeBlocks = juce::jmax (1, crossfadeBlocksIn);
-        fft = std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 ((double) fftSize)));
-        scale = inverseScale (*fft, fftSize);
+        fft = std::make_unique<juce::dsp::FFT> (fftOrder (fftSize));
+        scale = fftInverseScale (*fft);
 
         inputWindow.assign ((size_t) fftSize, 0.0f);
         fdlRe.assign ((size_t) (numParts * bins), 0.0f);
@@ -61,7 +62,7 @@ public:
         auto k = std::make_unique<Kernel>();
         k->re.assign ((size_t) (numParts * bins), 0.0f);
         k->im.assign ((size_t) (numParts * bins), 0.0f);
-        juce::dsp::FFT localFft (juce::roundToInt (std::log2 ((double) fftSize))); // own instance: thread safety
+        juce::dsp::FFT localFft (fftOrder (fftSize)); // own instance: thread safety
         std::vector<float> buf ((size_t) fftSize * 2);
         for (int p = 0; p < numParts; ++p)
         {
@@ -120,15 +121,6 @@ public:
     }
 
 private:
-    static float inverseScale (juce::dsp::FFT& f, int size)
-    {
-        std::vector<float> d ((size_t) size * 2, 0.0f);
-        d[0] = 1.0f;
-        f.performRealOnlyForwardTransform (d.data(), false);
-        f.performRealOnlyInverseTransform (d.data());
-        return std::abs (d[0]) > 1e-12f ? 1.0f / d[0] : 1.0f;
-    }
-
     void processBlock() noexcept
     {
         // start a crossfade to the newest kernel once the previous one is done and its old kernel collected

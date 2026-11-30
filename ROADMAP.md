@@ -29,6 +29,7 @@ Mono bass → Tame → Unclump          →     Match EQ → Character → Clipp
 | **v2.2** | **Fix the mix**: Unclump (5-band dynamic match vs the reference) + Mono bass; three-column layout; Clip/Gain/Limiter with Auto; loudness and true-peak fixes |
 | v2.2.1 | Per-band Unclump (50 % = match), band meters show boosts, signal levels checked stage by stage |
 | v2.2.2 | Smaller window (fits laptop screens), one clearly named download, leaner code |
+| v2.2.3 | Windows and Linux builds (GitHub Actions), Max boost, Clip up to 9 dB, How it works page |
 
 ## Next
 
@@ -38,8 +39,12 @@ Mono bass → Tame → Unclump          →     Match EQ → Character → Clipp
 - **Clip up to 9 dB** (knob and Auto).
 
 ### v2.3: Tame
-- Soothe-style resonance taming, driven by the reference: only cuts where your track rings more than the reference does.
-- Tame knob (50 % = match), listen to what is removed (delta), reduction display. Adds about 20–40 ms of latency.
+Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that stick out above the sound's own smoothed spectrum, only while they ring. The goal is to help you use your ears, not to replace them (chain: Mono bass → Tame → Unclump → Match).
+- **Main window**: a Tame knob (how deep it cuts), the third knob in Fix. The display area gets two tabs: **Tame** (live reduction curve: dips where it cuts) and **Unclump** (band meters).
+- **Δ listen** on Tame and on Unclump: hear only what each removes.
+- **Details**: Tame per band (Bottom / Mud / Body / Bite / Fizz: where it works harder or softer), **Sharpness** (narrow notches ↔ broad dips), **Hits ↔ Ringing** (reacts to quick hits or to sustained ringing).
+- Deepest cut **fixed at 12 dB** (may become a setting later).
+- Adds about 20–40 ms of latency.
 
 ### v2.4: Character
 - **Character stage** (Airwindows), with each stage fed at the right level: **Point** (punch), **PowerSag**, **Channel9** (console colour, drive), **Acceleration2 / Slew** (tame harshness or add grit), **Stonefire** (Air / Fire / Stone tone after the match).
@@ -61,6 +66,8 @@ Mono bass → Tame → Unclump          →     Match EQ → Character → Clipp
 - Fun names back as hover explanations on every control.
 
 ## Later / ideas
+- **One spectral engine for Tame and the Match EQ**: a single FFT analysis per frame would detect resonances, apply Tame's cuts and the Match curve at once, and replace the current EQ engine (less code). Costs: Natural EQ mode (10 ms latency) would go, latency fixed around 85 ms, and the knob response would need re-testing. Worth it once Tame is proven.
+- **Reference-driven Tame**: learn how far peaks normally stick out in the reference, region by region, and only cut the excess (resonances are part of an instrument's character, and how much is normal depends on the genre). Tame would keep a "Universal" mode (v2.3 behaviour) for when no reference fits.
 - Loudness target selector (match the reference, or "loudest sections at −10 LUFS"). Matching stays the default.
 - Streaming loudness preview.
 - Mix health check (hum, clipped source, DC offset, mono compatibility).

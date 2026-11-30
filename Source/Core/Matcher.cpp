@@ -4,6 +4,7 @@
 */
 #include "Matcher.h"
 #include "TruePeak.h"
+#include "Fft.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,26 +15,6 @@ namespace mm
 namespace
 {
     constexpr double pi = 3.14159265358979323846;
-
-    // ---------------------------------------------------------------- FFT helpers
-    int orderFor (int size)
-    {
-        int order = 0;
-        while ((1 << order) < size)
-            ++order;
-        return order;
-    }
-
-    // JUCE's inverse real transform scaling differs between backends: calibrate once.
-    float inverseScale (juce::dsp::FFT& fft)
-    {
-        const int n = fft.getSize();
-        std::vector<float> buf ((size_t) n * 2, 0.0f);
-        buf[0] = 1.0f;
-        fft.performRealOnlyForwardTransform (buf.data(), false);
-        fft.performRealOnlyInverseTransform (buf.data());
-        return buf[0] != 0.0f ? 1.0f / buf[0] : 1.0f;
-    }
 
     // ---------------------------------------------------------------- dsp.py
     struct MidSide
@@ -135,7 +116,7 @@ namespace
         if (frames < 1)
             throw std::runtime_error ("Audio is too short to analyze.");
 
-        juce::dsp::FFT fft (orderFor (n));
+        juce::dsp::FFT fft (fftOrder (n));
         std::vector<float> buf ((size_t) n * 2);
         std::vector<double> acc ((size_t) cfg.numBins(), 0.0);
         long count = 0;
@@ -518,7 +499,7 @@ namespace
     std::vector<float> minimumPhaseFir (MagFn magAtHz, double rate, int n)
     {
         const int m = n * 4; // finer grid limits cepstral aliasing
-        juce::dsp::FFT fft (orderFor (m));
+        juce::dsp::FFT fft (fftOrder (m));
         using C = juce::dsp::Complex<float>;
         std::vector<C> a ((size_t) m), b ((size_t) m);
 
@@ -564,7 +545,7 @@ namespace
 std::vector<float> designFir (const std::vector<float>& curve, double curveRate, int curveFft,
                               double firRate, int n, float amount, float maxBoostDb, bool minimumPhase)
 {
-    juce::dsp::FFT fft (orderFor (n));
+    juce::dsp::FFT fft (fftOrder (n));
     std::vector<float> buf ((size_t) n * 2, 0.0f);
     const double binHz = curveRate / (double) curveFft;
     const int last = (int) curve.size() - 1;
@@ -605,7 +586,7 @@ std::vector<float> designFir (const std::vector<float>& curve, double curveRate,
         buf[0] = 0.0f; // Matchering removes DC; keep that even when clamped
 
     fft.performRealOnlyInverseTransform (buf.data());
-    const float scale = inverseScale (fft);
+    const float scale = fftInverseScale (fft);
 
     // np.fft.ifftshift + scipy.signal.windows.hann (symmetric)
     std::vector<float> fir ((size_t) n);
@@ -621,16 +602,16 @@ std::vector<float> designFir (const std::vector<float>& curve, double curveRate,
 int firSizeForRate (double sampleRate)
 {
     const int wanted = (int) std::ceil (4096.0 * sampleRate / 44100.0 - 1e-6);
-    return 1 << orderFor (std::max (wanted, 4096));
+    return 1 << fftOrder (std::max (wanted, 4096));
 }
 
 std::vector<float> convolveSame (const std::vector<float>& x, const std::vector<float>& h)
 {
     const int lx = (int) x.size(), lh = (int) h.size();
-    const int nfft = 1 << orderFor (2 * lh);
+    const int nfft = 1 << fftOrder (2 * lh);
     const int block = nfft - lh + 1;
-    juce::dsp::FFT fft (orderFor (nfft));
-    const float scale = inverseScale (fft);
+    juce::dsp::FFT fft (fftOrder (nfft));
+    const float scale = fftInverseScale (fft);
 
     std::vector<float> H ((size_t) nfft * 2, 0.0f);
     std::copy (h.begin(), h.end(), H.begin());

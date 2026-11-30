@@ -14,6 +14,7 @@
 #include "Core/PartitionedConvolver.h"
 #include "Core/ClipOnly2.h"
 #include "Core/Prep.h"
+#include "Core/Tame.h"
 
 class MacAndCheeseProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -85,6 +86,7 @@ public:
     std::atomic<float> learnDeviationDb { -1.0f };
     std::array<std::atomic<float>, mm::prepBands> bandReduction {}, bandBoost {}; // PREP: dB cut / boost per band (Bottom..Fizz)
     std::atomic<bool> learnEnough { false };
+    std::array<std::atomic<float>, mm::Tame::displayPoints> tameReduction {}; // Tame: dB cut, log-spaced 20 Hz - 20 kHz
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -119,6 +121,11 @@ private:
     mm::BandStats trackBands;                 // PREP statistics of the learned track (guarded by dataLock)
     mm::Prep prep;                            // audio thread
     mm::PrepSettings prepSettings() const;
+    mm::Tame tame;                            // audio thread
+    mm::TameSettings tameSettings() const;
+    std::atomic<bool> tameOn { false };       // set by the timer (latency changes), read by the audio thread
+    bool tameWasOn = false;                   // audio thread
+    juce::AudioBuffer<float> deltaBuf;        // Δ listening: Tame mid/side, Unclump mid/side
     void applyPrepStats();                    // message thread
     juce::String lastPrepKey;
     double prepChangedAt = 0.0;
@@ -198,7 +205,12 @@ private:
     std::atomic<float>* pUnclump = nullptr;
     std::atomic<float>* pMonoBase = nullptr;
     std::atomic<float>* pMaxBoost = nullptr;
-    std::array<std::atomic<float>*, mm::prepBands> pBand {};
+    std::array<std::atomic<float>*, mm::prepBands> pBand {}, pTameBand {};
+    std::atomic<float>* pTame = nullptr;
+    std::atomic<float>* pTameSharp = nullptr;
+    std::atomic<float>* pTameRinging = nullptr;
+    std::atomic<float>* pDeltaTame = nullptr;
+    std::atomic<float>* pDeltaUnclump = nullptr;
     std::atomic<float>* pProfile = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MacAndCheeseProcessor)

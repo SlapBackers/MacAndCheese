@@ -8,6 +8,7 @@
 #include "Core/TruePeak.h"
 #include <iostream>
 #include <random>
+#include <numeric>
 
 namespace
 {
@@ -113,6 +114,88 @@ void snapshot (juce::Component& c, const juce::File& f)
     std::cout << "  image " << f.getFullPathName() << "\n";
 }
 } // namespace
+
+// Tame on a synthetic mix: noise with a ringing 3 kHz tone. Returns failures.
+int tameTest()
+{
+    int failures = 0;
+    auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  PASS  " : "  FAIL  ") << what << "\n"; if (! ok) ++failures; };
+    const double sr = 44100;
+    const int n = (int) (sr * 8);
+    auto make = [&] (float toneAmp)
+    {
+        std::mt19937 rng (3);
+        std::normal_distribution<float> nd;
+        std::vector<float> m ((size_t) n), sd ((size_t) n);
+        float lp = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            lp += 0.5f * (nd (rng) - lp);
+            m[(size_t) i] = 0.05f * lp + toneAmp * std::sin (juce::MathConstants<float>::twoPi * 3000.0f * (float) i / (float) sr);
+            sd[(size_t) i] = 0.01f * nd (rng);
+        }
+        return std::pair<std::vector<float>, std::vector<float>> (m, sd);
+    };
+    struct Out { std::vector<float> m, s, dm, ds; int latency; };
+    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, float amount)
+    {
+        mm::Tame t;
+        t.prepare (sr);
+        mm::TameSettings set;
+        set.amount = amount;
+        Out o { x.first, x.second, std::vector<float> ((size_t) n), std::vector<float> ((size_t) n), t.getLatencySamples() };
+        for (int i = 0; i < n; i += 512)
+        {
+            const int k = std::min (512, n - i);
+            t.process (o.m.data() + i, o.s.data() + i, k, set, o.dm.data() + i, o.ds.data() + i);
+        }
+        return o;
+    };
+    // level (dB) of the last 4 s, at one frequency (Goertzel) or through a band-pass
+    auto toneDb = [&] (const std::vector<float>& v, float hz)
+    {
+        double re = 0, im = 0;
+        for (int i = n / 2; i < n; ++i)
+        {
+            const double a = juce::MathConstants<double>::twoPi * hz * i / sr;
+            re += v[(size_t) i] * std::cos (a);
+            im -= v[(size_t) i] * std::sin (a);
+        }
+        return 10.0 * std::log10 (re * re + im * im + 1e-20);
+    };
+    auto bandDb = [&] (const std::vector<float>& v, double hz)
+    {
+        auto coef = juce::dsp::IIR::Coefficients<float>::makeBandPass (sr, hz, 2.0);
+        std::array<juce::dsp::IIR::Filter<float>, 4> bp { coef, coef, coef, coef }; // steep: no leakage from the tone
+        double e = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            float y = v[(size_t) i];
+            for (auto& f : bp) y = f.processSample (y);
+            if (i >= n / 2) e += y * y;
+        }
+        return 10.0 * std::log10 (e + 1e-20);
+    };
+    const auto ringing = make (0.05f), smooth = make (0.0f);
+    const auto on = run (ringing, 1.0f), off = run (ringing, 0.0f), flat = run (smooth, 1.0f);
+    const double toneCut = toneDb (ringing.first, 3000.0f) - toneDb (on.m, 3000.0f);
+    const double bodyChange = std::abs (bandDb (off.m, 800.0) - bandDb (on.m, 800.0)); // same delay on both sides
+    std::cout << "  info  Tame 100 %: 3 kHz ringing -" << juce::String (toneCut, 1) << " dB, noise at 800 Hz changed " << juce::String (bodyChange, 2) << " dB\n";
+    check (toneCut > 4.0 && toneCut < 14.0, "Tame cuts a ringing resonance (no more than 12 dB + its own leakage)");
+    check (bodyChange < 1.0, "Tame leaves the rest of the spectrum alone");
+    const double smoothChange = std::abs (bandDb (smooth.first, 3000.0) - bandDb (flat.m, 3000.0));
+    check (smoothChange < 1.5, "Tame barely touches a smooth mix (" + juce::String (smoothChange, 2) + " dB at 3 kHz)");
+    float errOff = 0, errDelta = 0;
+    for (int i = on.latency; i < n; ++i)
+    {
+        const float dry = ringing.first[(size_t) (i - on.latency)];
+        errOff = std::max (errOff, std::abs (off.m[(size_t) i] - dry));
+        errDelta = std::max (errDelta, std::abs (on.m[(size_t) i] + on.dm[(size_t) i] - dry));
+    }
+    check (errOff < 1e-4f, "Tame 0 %: output = input, delayed by its latency (" + juce::String (on.latency) + " samples)");
+    check (errDelta < 1e-4f, "Tame delta = exactly what was removed (output + delta = input)");
+    return failures;
+}
 
 // PREP / Unclump on a synthetic bad mix: a mud band (~250 Hz) that swells +8 dB for 1 s every 4 s,
 // against a reference whose mud is steady. Returns failures.
@@ -250,6 +333,35 @@ int realTest (const juce::File& mixFile, const juce::File& refFile, float bandPc
     std::cout << "Unclump 100 %, bands " << bandPct << " %: max cut / time cutting more than 1 dB\n";
     for (int b = 0; b < mm::prepBands; ++b)
         std::cout << "  " << names[b] << ": " << juce::String (maxRed[(size_t) b], 1) << " dB, " << juce::roundToInt (100.0 * busy[(size_t) b] / blocks) << " %\n";
+
+    // Tame 50 % alone: where it cuts, how deep, how often
+    u->setValueNotifyingHost (0.0f);
+    proc.apvts.getParameter ("tame")->setValueNotifyingHost (0.5f);
+    pump (500);
+    std::array<float, mm::Tame::displayPoints> deepest {};
+    std::array<int, mm::Tame::displayPoints> often {};
+    int tameBlocks = 0;
+    for (int pos = 0; pos + 512 <= mix.getNumSamples(); pos += 512, ++tameBlocks)
+    {
+        for (int ch = 0; ch < 2; ++ch) block.copyFrom (ch, 0, mix, ch, pos, 512);
+        proc.processBlock (block, midi);
+        for (int p = 0; p < mm::Tame::displayPoints; ++p)
+        {
+            const float c = proc.tameReduction[(size_t) p].exchange (0.0f);
+            deepest[(size_t) p] = std::max (deepest[(size_t) p], c);
+            often[(size_t) p] += c > 1.0f ? 1 : 0;
+        }
+    }
+    std::vector<int> order (mm::Tame::displayPoints);
+    std::iota (order.begin(), order.end(), 0);
+    std::sort (order.begin(), order.end(), [&] (int x, int y) { return often[(size_t) x] > often[(size_t) y]; });
+    std::cout << "Tame 50 %: most active frequencies (max cut / time cutting more than 1 dB)\n";
+    for (int i = 0; i < 6; ++i)
+    {
+        const int p = order[(size_t) i];
+        std::cout << "  " << juce::roundToInt (mm::Tame::displayHz (p)) << " Hz: " << juce::String (deepest[(size_t) p], 1) << " dB, "
+                  << juce::roundToInt (100.0 * often[(size_t) p] / tameBlocks) << " %\n";
+    }
     return 0;
 }
 
@@ -283,7 +395,7 @@ int main (int argc, char* argv[])
         return loadVst3 (argv[2]);
     const juce::File outDir (argc > 1 ? argv[1] : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
-    int failures = prepTest();
+    int failures = prepTest() + tameTest();
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  PASS  " : "  FAIL  ") << what << "\n"; if (! ok) ++failures; };
 
     using LS = MacAndCheeseProcessor::LearnState;
@@ -520,6 +632,24 @@ int main (int argc, char* argv[])
                 btn->triggerClick();
     pump (300);
     snapshot (*editor, outDir.getChildFile ("4-advanced.png"));
+
+    // Tame on: adds its latency, the Tame tab shows its curve and its Details row; off again: latency back
+    {
+        const int before = proc->getLatencySamples();
+        proc->apvts.getParameter ("tame")->setValueNotifyingHost (0.7f);
+        pump (300);
+        check (proc->getLatencySamples() - before == mm::Tame::fftSizeFor (rate), "Tame on: its latency is reported to the host");
+        for (auto* layer : editor->getChildren())
+            for (auto* c : layer->getChildren())
+                if (auto* btn = dynamic_cast<juce::TextButton*> (c); btn != nullptr && btn->getButtonText() == "TAME")
+                    btn->triggerClick();
+        playThrough (*proc, track, nullptr);
+        pump (100);
+        snapshot (*editor, outDir.getChildFile ("5-tame.png"));
+        proc->apvts.getParameter ("tame")->setValueNotifyingHost (0.0f);
+        pump (300);
+        check (proc->getLatencySamples() == before, "Tame off: no extra latency");
+    }
 
     // PREP on: the master is re-matched on the prepped track, loudness and ceiling still hold
     {

@@ -88,6 +88,14 @@ namespace ui
         float maxBoost = 0; // 0 = cut only, no boost zone
         void paint (juce::Graphics&) override;
     };
+
+    // Tame: live cut per frequency (dips going down, 0-12 dB)
+    class TameView : public juce::Component
+    {
+    public:
+        mm::Tame::Curve cut {};
+        void paint (juce::Graphics&) override;
+    };
 }
 
 class MacAndCheeseEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -132,9 +140,14 @@ private:
     juce::TextButton levelMatchButton { "Level match" }, detailsButton { "Details" };
     std::unique_ptr<ButtonAtt> levelMatchAtt;
 
-    // 1 FIX THE MIX
-    Knob unclump, monoBass;
+    // 1 FIX THE MIX: one display at a time (Tame or Unclump), each with its Δ listen switch
+    Knob monoBass, tame, unclump;
+    ui::TameView tameView;
     ui::BandMeter bandMeter;
+    juce::TextButton tameTab { "TAME" }, unclumpTab { "UNCLUMP" }, deltaTame, deltaUnclump;
+    std::unique_ptr<ButtonAtt> deltaTameAtt, deltaUnclumpAtt;
+    bool showTame = false;
+    void setFixView (bool tameView);
     // 2 MATCH
     juce::Slider matchKnob;
     juce::Label matchLabel;
@@ -152,10 +165,16 @@ private:
     juce::ComboBox eqMode;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
     Knob midEq, sideEq, smoothing, maxEq;
-    std::array<Knob, mm::prepBands> bands;
-    juce::Label maxBoostLabel { {}, "MAX BOOST" };
-    juce::Slider maxBoost { juce::Slider::LinearBar, juce::Slider::TextBoxRight };
-    std::unique_ptr<Attachment> maxBoostAtt;
+    std::array<Knob, mm::prepBands> bands, tameBands; // per band: Unclump or Tame, following the Fix display
+    // a horizontal bar with its name on the left (Max boost, Sharpness, Hits <-> Ringing)
+    struct Bar
+    {
+        juce::Label name;
+        juce::Slider slider { juce::Slider::LinearBar, juce::Slider::TextBoxRight };
+        std::unique_ptr<Attachment> att;
+    };
+    Bar maxBoost, tameSharp, tameRinging;
+    void setupBar (Bar&, const juce::String& name, const char* paramId, const juce::String& tip);
     juce::Label info;
 
     // everything is laid out at full size inside `content`, then drawn at uiScale so it fits laptop screens

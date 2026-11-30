@@ -8,7 +8,7 @@
     when the track's band climbs further above its usual level than the reference's ever does (mud building
     up, harsh cymbal hits), it is pulled down to the reference's spread. Cut-only unless Max boost (0-6 dB) allows lifting a band.
 
-    Mono base: side high-pass (24 dB/oct) = mono low end below the chosen frequency.
+    Mono bass: side high-pass (24 dB/oct) = mono low end below the chosen frequency (monoBass(), first in the chain).
     The same class runs live and offline (to analyse, and to match the master on the prepped track).
 */
 #pragma once
@@ -82,14 +82,26 @@ public:
                 }
     }
 
-    // in place, mid and side
-    void process (float* m, float* s, int n, const PrepSettings& set) noexcept
+    // Mono bass, in place on the side channel (first in the chain)
+    void monoBass (float* s, int n, float hz) noexcept
     {
-        mix.setTargetValue (set.active() ? 1.0f : 0.0f);
-        if (! mix.isSmoothing() && mix.getTargetValue() == 0.0f)
+        if (hz < 20.0f)
             return;
-        for (auto& h : monoHp) h.setCutoffFrequency (juce::jmax (20.0f, set.monoHz));
-        const bool mono = set.monoHz >= 20.0f;
+        for (auto& h : monoHp) h.setCutoffFrequency (hz);
+        for (int i = 0; i < n; ++i)
+            s[i] = monoHp[1].processSample (0, monoHp[0].processSample (0, s[i]));
+    }
+
+    // Unclump, in place, mid and side. dm/ds (optional): what was removed.
+    void process (float* m, float* s, int n, const PrepSettings& set, float* dm = nullptr, float* ds = nullptr) noexcept
+    {
+        mix.setTargetValue (set.amount > 0.0f ? 1.0f : 0.0f);
+        if (! mix.isSmoothing() && mix.getTargetValue() == 0.0f)
+        {
+            for (auto* d : { dm, ds })
+                if (d != nullptr) std::fill (d, d + n, 0.0f);
+            return;
+        }
         std::array<std::array<float, 2>, prepBands> coef; // attack, release per band (same as analyse())
         for (int b = 0; b < prepBands; ++b)
             coef[(size_t) b] = { tc (attackMs[(size_t) b]), tc (releaseMs[(size_t) b]) };
@@ -98,9 +110,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             float bands[2][prepBands];
-            float in[2] = { m[i], s[i] };
-            if (mono)
-                in[1] = monoHp[1].processSample (0, monoHp[0].processSample (0, in[1]));
+            const float in[2] = { m[i], s[i] };
             const float p = in[0] * in[0] + in[1] * in[1];
             mixEnv += (p > mixEnv ? mixA : mixR) * (p - mixEnv);
             for (int c = 0; c < 2; ++c)
@@ -123,7 +133,7 @@ public:
                         boost[(size_t) b] = juce::jmax (boost[(size_t) b], g);
                     }
             }
-            float out[2] = { 0, 0 };
+            float out[2] = { 0, 0 }, flat[2] = { 0, 0 }; // with the cuts / bands summed back untouched
             for (int c = 0; c < 2; ++c)
                 for (int b = 0; b < prepBands; ++b)
                 {
@@ -133,10 +143,13 @@ public:
                     auto& gl = gainLin[(size_t) c][(size_t) b];
                     gl += 0.01f * (gainTarget[(size_t) c][(size_t) b] - gl); // de-zipper
                     out[c] += v * gl;
+                    flat[c] += v;
                 }
             const float w = mix.getNextValue();
             m[i] += w * (out[0] - m[i]);
             s[i] += w * (out[1] - s[i]);
+            if (dm != nullptr) dm[i] = w * (flat[0] - out[0]);
+            if (ds != nullptr) ds[i] = w * (flat[1] - out[1]);
         }
     }
 

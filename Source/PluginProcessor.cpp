@@ -10,6 +10,7 @@ namespace
     const juce::StringArray slotNames { "A", "B", "C" };
     const char* const bandIds[mm::prepBands] = { "bandBottom", "bandMud", "bandBody", "bandBite", "bandFizz" };
     const char* const bandNames[mm::prepBands] = { "Bottom", "Mud", "Body", "Bite", "Fizz" };
+    const char* const tameBandIds[mm::prepBands] = { "tameBottom", "tameMud", "tameBody", "tameBite", "tameFizz" };
     constexpr float clipOffDb = 24.0f;    // clip point far above any signal: clipper is a pure delay
     constexpr float clipSoftStart = 0.9549925859f; // ClipOnly2 starts softening here (-0.2 dB)
 }
@@ -40,7 +41,15 @@ MacAndCheeseProcessor::MacAndCheeseProcessor()
     pMonoBase = apvts.getRawParameterValue ("monoBase");
     pMaxBoost = apvts.getRawParameterValue ("maxBoost");
     for (int b = 0; b < mm::prepBands; ++b)
+    {
         pBand[(size_t) b] = apvts.getRawParameterValue (bandIds[b]);
+        pTameBand[(size_t) b] = apvts.getRawParameterValue (tameBandIds[b]);
+    }
+    pTame = apvts.getRawParameterValue ("tame");
+    pTameSharp = apvts.getRawParameterValue ("tameSharpness");
+    pTameRinging = apvts.getRawParameterValue ("tameRinging");
+    pDeltaTame = apvts.getRawParameterValue ("deltaTame");
+    pDeltaUnclump = apvts.getRawParameterValue ("deltaUnclump");
     pProfile = apvts.getRawParameterValue ("profile");
     startTimerHz (30);
     builder.startThread (juce::Thread::Priority::high);
@@ -74,6 +83,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
         l.add (std::make_unique<F> (juce::ParameterID { bandIds[b], 1 }, bandNames[b], percent, 50.0f, // 50 % = match the reference
                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("match") : juce::String (juce::roundToInt (v)) + " %"; })));
     l.add (std::make_unique<F> (juce::ParameterID { "maxBoost", 1 }, "Max Boost", juce::NormalisableRange<float> (0.0f, 6.0f, 0.1f), 0.0f, db));
+    // Tame (resonances)
+    l.add (std::make_unique<F> (juce::ParameterID { "tame", 1 }, "Tame", percent, 0.0f, pct));
+    l.add (std::make_unique<F> (juce::ParameterID { "tameSharpness", 1 }, "Tame Sharpness", percent, 50.0f, pct));
+    l.add (std::make_unique<F> (juce::ParameterID { "tameRinging", 1 }, "Tame Hits-Ringing", percent, 30.0f,
+                                juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v < 1.0f ? juce::String ("hits") : v > 99.0f ? juce::String ("ringing") : juce::String (juce::roundToInt (v)) + " %"; })));
+    for (int b = 0; b < mm::prepBands; ++b)
+        l.add (std::make_unique<F> (juce::ParameterID { tameBandIds[b], 1 }, juce::String ("Tame ") + bandNames[b], percent, 50.0f, // 50 % = normal
+                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("normal") : juce::String (juce::roundToInt (v)) + " %"; })));
+    // listening switches: hear only what Tame / Unclump remove (not automatable)
+    l.add (std::make_unique<B> (juce::ParameterID { "deltaTame", 1 }, "Tame Delta", false, juce::AudioParameterBoolAttributes().withAutomatable (false)));
+    l.add (std::make_unique<B> (juce::ParameterID { "deltaUnclump", 1 }, "Unclump Delta", false, juce::AudioParameterBoolAttributes().withAutomatable (false)));
     l.add (std::make_unique<Ch> (juce::ParameterID { "profile", 1 }, "Profile", slotNames, 0));
     // EQ
     l.add (std::make_unique<F> (juce::ParameterID { "midEq", 1 }, "Mid EQ", percent, 100.0f, pct));
@@ -116,6 +136,9 @@ void MacAndCheeseProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     limiter.prepare (sampleRate, 2);
     clipper.prepare (sampleRate);
     prep.prepare (sampleRate, maxBlock);
+    tame.prepare (sampleRate);
+    tameWasOn = false;
+    deltaBuf.setSize (4, maxBlock);
     applyPrepStats();
     clipThresholdDb.reset (sampleRate, 0.05);
     clipThresholdDb.setCurrentAndTargetValue (clipOffDb);
@@ -138,7 +161,8 @@ void MacAndCheeseProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 void MacAndCheeseProcessor::updateLatency()
 {
     const bool natural = pEqMode->load() > 0.5f;
-    setLatencySamples ((natural ? 0 : firSize / 2) + convBlock + clipper.getLatencySamples() + limiter.getLatencySamples());
+    setLatencySamples ((tameOn.load() ? tame.getLatencySamples() : 0) + (natural ? 0 : firSize / 2) + convBlock
+                       + clipper.getLatencySamples() + limiter.getLatencySamples());
 }
 
 void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -221,6 +245,12 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     clipThresholdDb.setTargetValue (clipPointDb);
 
     const auto prepSet = prepSettings();
+    const auto tameSet = tameSettings();
+    const bool tameRun = tameOn.load();
+    if (tameRun && ! tameWasOn)
+        tame.reset();
+    tameWasOn = tameRun;
+    const bool deltaT = pDeltaTame->load() > 0.5f, deltaU = pDeltaUnclump->load() > 0.5f;
     float peakL = 0.0f, peakR = 0.0f;
     for (int off = 0; off < total; off += maxBlock)
     {
@@ -237,7 +267,13 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             s[i] = m[i] - ri;
         }
 
-        prep.process (m, s, n, prepSet); // PREP: fix the mix before the match EQ
+        // 1 FIX THE MIX: Mono bass -> Tame -> Unclump (dt/du: what Tame / Unclump remove, for Δ listening)
+        float* dt[2] = { deltaBuf.getWritePointer (0), deltaBuf.getWritePointer (1) };
+        float* du[2] = { deltaBuf.getWritePointer (2), deltaBuf.getWritePointer (3) };
+        prep.monoBass (s, n, prepSet.monoHz);
+        if (tameRun)
+            tame.process (m, s, n, tameSet, deltaT ? dt[0] : nullptr, deltaT ? dt[1] : nullptr);
+        prep.process (m, s, n, prepSet, deltaU ? du[0] : nullptr, deltaU ? du[1] : nullptr);
         midConv.process (m, n);
         sideConv.process (s, n);
 
@@ -262,21 +298,32 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         float* chans[2] = { l, r };
         limiter.process (chans, r != nullptr ? 2 : 1, n, limOn && ! levelMatch);
+        const bool delta = deltaT || deltaU;
         for (int i = 0; i < n; ++i)
         {
             const float fg = finalGain.getNextValue();
             l[i] *= fg;
+            if (r != nullptr)
+                r[i] *= fg;
+            if (delta) // Δ: only what Tame and/or Unclump remove (the rest of the chain keeps running, unheard)
+            {
+                const float dm = (deltaT && tameRun ? dt[0][i] : 0.0f) + (deltaU ? du[0][i] : 0.0f);
+                const float ds = (deltaT && tameRun ? dt[1][i] : 0.0f) + (deltaU ? du[1][i] : 0.0f);
+                l[i] = dm + ds;
+                if (r != nullptr)
+                    r[i] = dm - ds;
+            }
             peakL = juce::jmax (peakL, std::abs (l[i]));
             if (r != nullptr)
-            {
-                r[i] *= fg;
                 peakR = juce::jmax (peakR, std::abs (r[i]));
-            }
         }
     }
 
     meterL.store (juce::jmax (peakL, meterL.load() * 0.92f));
     meterR.store (juce::jmax (numCh > 1 ? peakR : peakL, meterR.load() * 0.92f));
+    const auto tameCut = tame.popReduction();
+    for (int p = 0; p < mm::Tame::displayPoints; ++p)
+        tameReduction[(size_t) p].store (juce::jmax (tameCut[(size_t) p], tameReduction[(size_t) p].load() * 0.9f));
     const auto red = prep.popReduction();
     const auto up = prep.popBoost();
     for (int b = 0; b < mm::prepBands; ++b)
@@ -537,6 +584,7 @@ void MacAndCheeseProcessor::matchSlots (std::vector<int> which)
                 p.prepare (config.sampleRate, 512);
                 p.setStats (tb, rb);
                 auto m = t->mid, s = t->side;
+                p.monoBass (s.data(), (int) s.size(), set.monoHz);
                 p.process (m.data(), s.data(), (int) m.size(), set);
                 juce::AudioBuffer<float> lr (2, (int) m.size());
                 for (size_t k = 0; k < m.size(); ++k)
@@ -567,6 +615,17 @@ mm::PrepSettings MacAndCheeseProcessor::prepSettings() const
     s.maxBoostDb = pMaxBoost->load();
     for (int b = 0; b < mm::prepBands; ++b)
         s.bands[(size_t) b] = pBand[(size_t) b]->load() / 50.0f; // 50 % = 1x (match), 100 % = 2x
+    return s;
+}
+
+mm::TameSettings MacAndCheeseProcessor::tameSettings() const
+{
+    mm::TameSettings s;
+    s.amount = pTame->load() * 0.01f;
+    s.sharpness = pTameSharp->load() * 0.01f;
+    s.ringing = pTameRinging->load() * 0.01f;
+    for (int b = 0; b < mm::prepBands; ++b)
+        s.bands[(size_t) b] = pTameBand[(size_t) b]->load() / 50.0f; // 50 % = normal, 100 % = 2x
     return s;
 }
 
@@ -707,9 +766,11 @@ void MacAndCheeseProcessor::timerCallback()
     }
 
     const int mode = pEqMode->load() > 0.5f ? 1 : 0;
-    if (mode != latencyMode)
+    const bool tameNow = pTame->load() > 0.0f; // Tame adds latency only while it is on
+    if (mode != latencyMode || tameNow != tameOn.load())
     {
         latencyMode = mode;
+        tameOn.store (tameNow);
         updateLatency();
     }
 

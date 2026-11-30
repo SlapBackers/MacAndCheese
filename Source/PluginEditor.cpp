@@ -313,7 +313,70 @@ void BandMeter::paint (juce::Graphics& g)
     }
 }
 
+void TameView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (colours::panel);
+    g.fillRoundedRectangle (r, 3.0f);
+    auto plot = r.reduced (6, 8).withTrimmedBottom (12);
+    const float range = mm::Tame::maxCutDb;
+    auto xFor = [&] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / 20.0f) / std::log (1000.0f); };
+    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    for (float hz : { 100.0f, 1000.0f, 10000.0f })
+    {
+        g.setColour (colours::line);
+        g.drawVerticalLine ((int) xFor (hz), plot.getY(), plot.getBottom());
+        g.setColour (colours::dim);
+        g.drawText (hz >= 1000.0f ? juce::String ((int) (hz / 1000.0f)) + "k" : juce::String ((int) hz),
+                    juce::Rectangle<float> (xFor (hz) - 16, plot.getBottom() + 1, 32, 12), juce::Justification::centred);
+    }
+    g.setColour (colours::dim);
+    g.drawHorizontalLine ((int) plot.getY(), plot.getX(), plot.getRight()); // 0 dB
+    juce::Path p;
+    p.startNewSubPath (plot.getX(), plot.getY());
+    float deepest = 0.0f;
+    for (int i = 0; i < mm::Tame::displayPoints; ++i)
+    {
+        deepest = juce::jmax (deepest, cut[(size_t) i]);
+        p.lineTo (xFor (mm::Tame::displayHz (i)), plot.getY() + plot.getHeight() * juce::jlimit (0.0f, 1.0f, cut[(size_t) i] / range));
+    }
+    p.lineTo (plot.getRight(), plot.getY());
+    p.closeSubPath();
+    g.setColour (colours::accent2.withAlpha (0.5f));
+    g.fillPath (p);
+    g.setColour (colours::accent2);
+    g.strokePath (p, juce::PathStrokeType (1.5f));
+    g.setColour (colours::text);
+    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.drawText (deepest >= 0.05f ? "-" + juce::String (deepest, 1) + " dB" : juce::String ("0"), plot.withTrimmedTop (3).removeFromTop (16), juce::Justification::topRight);
+}
+
 // ================================================================== Editor
+
+void MacAndCheeseEditor::setupBar (Bar& b, const juce::String& name, const char* paramId, const juce::String& tip)
+{
+    b.name.setText (name, juce::dontSendNotification);
+    b.name.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    b.name.setColour (juce::Label::textColourId, colours::dim);
+    b.slider.setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.6f));
+    b.slider.setColour (juce::Slider::backgroundColourId, colours::panel);
+    b.slider.setColour (juce::Slider::textBoxTextColourId, colours::text);
+    b.slider.setTooltip (tip);
+    addChildComponent (b.name);
+    addChildComponent (b.slider);
+    b.att = std::make_unique<Attachment> (proc.apvts, paramId, b.slider);
+}
+
+void MacAndCheeseEditor::setFixView (bool tameOn)
+{
+    showTame = tameOn;
+    tameTab.setToggleState (tameOn, juce::dontSendNotification);
+    unclumpTab.setToggleState (! tameOn, juce::dontSendNotification);
+    tameView.setVisible (tameOn);
+    bandMeter.setVisible (! tameOn);
+    setDetails (details); // the Details band row follows the display
+    repaint();
+}
 
 void MacAndCheeseEditor::setupKnob (Knob& k, const juce::String& name, const char* paramId, const juce::String& tip)
 {
@@ -383,9 +446,27 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
     addAndMakeVisible (detailsButton);
 
     // 1 FIX THE MIX
-    setupKnob (unclump, "UNCLUMP", "unclump", "Evens out build-ups (mud, harsh hits) compared with the reference");
     setupKnob (monoBass, "MONO BASS", "monoBase", "Low end mono below this frequency (left = off)");
-    addAndMakeVisible (bandMeter);
+    setupKnob (tame, "TAME", "tame", "Cuts resonances: narrow peaks that ring out, only while they ring");
+    setupKnob (unclump, "UNCLUMP", "unclump", "Evens out build-ups (mud, harsh hits) compared with the reference");
+    addChildComponent (tameView);
+    addChildComponent (bandMeter);
+    for (auto* t : { &tameTab, &unclumpTab })
+    {
+        t->onClick = [this, t] { setFixView (t == &tameTab); };
+        addAndMakeVisible (t);
+    }
+    const auto deltaText = juce::String::fromUTF8 ("\xce\x94"); // Δ
+    for (auto* d : { &deltaTame, &deltaUnclump })
+    {
+        d->setButtonText (deltaText);
+        d->setClickingTogglesState (true);
+        addAndMakeVisible (d);
+    }
+    deltaTame.setTooltip ("Listen to what Tame removes: it should sound like ringing, not music");
+    deltaUnclump.setTooltip ("Listen to what Unclump removes");
+    deltaTameAtt = std::make_unique<ButtonAtt> (vts, "deltaTame", deltaTame);
+    deltaUnclumpAtt = std::make_unique<ButtonAtt> (vts, "deltaUnclump", deltaUnclump);
 
     // 2 MATCH
     matchKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -437,15 +518,12 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
     const char* bandNames[] = { "BOTTOM", "MUD", "BODY", "BITE", "FIZZ" };
     for (int b = 0; b < mm::prepBands; ++b)
         setupKnob (bands[(size_t) b], bandNames[b], bandIds[b], "50 % = match the reference. More = stronger (up to 2x, -18 dB), less = gentler");
-    maxBoostLabel.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    maxBoostLabel.setColour (juce::Label::textColourId, colours::dim);
-    maxBoost.setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.6f));
-    maxBoost.setColour (juce::Slider::backgroundColourId, colours::panel);
-    maxBoost.setColour (juce::Slider::textBoxTextColourId, colours::text);
-    maxBoost.setTooltip ("Unclump cuts only at 0 dB. Above: it may also lift a band that dips below the reference, up to this much");
-    addChildComponent (maxBoostLabel);
-    addChildComponent (maxBoost);
-    maxBoostAtt = std::make_unique<Attachment> (vts, "maxBoost", maxBoost);
+    const char* tameIds[] = { "tameBottom", "tameMud", "tameBody", "tameBite", "tameFizz" };
+    for (int b = 0; b < mm::prepBands; ++b)
+        setupKnob (tameBands[(size_t) b], bandNames[b], tameIds[b], "Where Tame works harder (up to 2x) or softer (0 % = off in this band)");
+    setupBar (maxBoost, "MAX BOOST", "maxBoost", "Unclump cuts only at 0 dB. Above: it may also lift a band that dips below the reference, up to this much");
+    setupBar (tameSharp, "SHARPNESS", "tameSharpness", "Broad, gentle dips (left) to narrow notches on single resonances (right)");
+    setupBar (tameRinging, juce::String::fromUTF8 ("HITS \xe2\x86\x94 RINGING"), "tameRinging", "React to quick hits like cymbals (left) or to sustained ringing (right)");
     info.setFont (juce::FontOptions (12.0f));
     info.setColour (juce::Label::textColourId, colours::dim);
     addAndMakeVisible (info);
@@ -460,7 +538,7 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
     content.setTransform (juce::AffineTransform::scale (uiScale));
     addAndMakeVisible (content);
 
-    setDetails (false);
+    setFixView (false);
     startTimerHz (30);
 }
 
@@ -472,13 +550,21 @@ MacAndCheeseEditor::~MacAndCheeseEditor()
 void MacAndCheeseEditor::setDetails (bool on)
 {
     details = on;
-    std::vector<juce::Component*> panel { &eqMode, &curve, &maxBoostLabel, &maxBoost, &info };
+    std::vector<juce::Component*> panel { &eqMode, &curve, &info }, unclumpRow { &maxBoost.name, &maxBoost.slider },
+                                  tameRow { &tameSharp.name, &tameSharp.slider, &tameRinging.name, &tameRinging.slider };
     for (auto* k : { &midEq, &sideEq, &smoothing, &maxEq })
         panel.insert (panel.end(), { &k->slider, &k->name, &k->value });
-    for (auto& k : bands)
-        panel.insert (panel.end(), { &k.slider, &k.name, &k.value });
+    for (int b = 0; b < mm::prepBands; ++b)
+    {
+        unclumpRow.insert (unclumpRow.end(), { &bands[(size_t) b].slider, &bands[(size_t) b].name, &bands[(size_t) b].value });
+        tameRow.insert (tameRow.end(), { &tameBands[(size_t) b].slider, &tameBands[(size_t) b].name, &tameBands[(size_t) b].value });
+    }
     for (auto* c : panel)
         c->setVisible (on);
+    for (auto* c : unclumpRow)
+        c->setVisible (on && ! showTame);
+    for (auto* c : tameRow)
+        c->setVisible (on && showTame);
     const int w = on ? mainWidth + detailsWidth : mainWidth;
     content.setBounds (0, 0, w, height);
     setSize (juce::roundToInt (w * uiScale), juce::roundToInt (height * uiScale));
@@ -511,7 +597,7 @@ void MacAndCheeseEditor::paint (juce::Graphics& g)
         g.drawVerticalLine (mainWidth, 56.0f, (float) content.getHeight());
         g.setColour (colours::accent);
         g.drawText ("DETAILS", mainWidth + 20, 66, 200, 16, juce::Justification::left);
-        g.drawText ("1   Unclump per band", mainWidth + 20, 382, 300, 16, juce::Justification::left);
+        g.drawText (showTame ? "1   Tame per band" : "1   Unclump per band", mainWidth + 20, 382, 300, 16, juce::Justification::left);
     }
 }
 
@@ -537,10 +623,22 @@ void MacAndCheeseEditor::resized()
     const int colTop = topBottom + 34, colBottom = height - 52;
     // 1 FIX THE MIX
     auto fix = juce::Rectangle<int> (20, colTop, 250, colBottom - colTop);
-    auto knobs = fix.removeFromTop (130);
-    place (unclump, knobs.removeFromLeft (125));
-    place (monoBass, knobs);
-    fix.removeFromTop (10);
+    auto knobs = fix.removeFromTop (120);
+    const int kw3 = knobs.getWidth() / 3;
+    for (auto* k : { &monoBass, &tame, &unclump })
+        place (*k, knobs.removeFromLeft (kw3));
+    fix.removeFromTop (8);
+    auto tabs = fix.removeFromTop (24);
+    const int tw = tabs.getWidth() / 2;
+    for (auto [tab, delta] : { std::pair { &tameTab, &deltaTame }, std::pair { &unclumpTab, &deltaUnclump } })
+    {
+        auto t = tabs.removeFromLeft (tw).reduced (2, 0);
+        delta->setBounds (t.removeFromRight (30));
+        t.removeFromRight (3);
+        tab->setBounds (t);
+    }
+    fix.removeFromTop (6);
+    tameView.setBounds (fix);
     bandMeter.setBounds (fix);
     // 2 MATCH
     auto m = juce::Rectangle<int> (310, colTop, 210, colBottom - colTop);
@@ -580,12 +678,22 @@ void MacAndCheeseEditor::resized()
         d.removeFromTop (34); // "1 Unclump per band" heading
         auto r2 = d.removeFromTop (90);
         const int w5 = r2.getWidth() / mm::prepBands;
-        for (auto& k : bands)
-            place (k, r2.removeFromLeft (w5));
+        for (int b = 0; b < mm::prepBands; ++b)
+        {
+            const auto cell = r2.removeFromLeft (w5);
+            place (bands[(size_t) b], cell);
+            place (tameBands[(size_t) b], cell);
+        }
         d.removeFromTop (6);
-        auto mb = d.removeFromTop (24);
-        maxBoostLabel.setBounds (mb.removeFromLeft (90));
-        maxBoost.setBounds (mb);
+        auto row = d.removeFromTop (24);
+        maxBoost.name.setBounds (row.withWidth (90));
+        maxBoost.slider.setBounds (row.withTrimmedLeft (90));
+        auto half = row.removeFromLeft (row.getWidth() / 2 - 4);
+        row.removeFromLeft (8);
+        tameSharp.name.setBounds (half.removeFromLeft (72));
+        tameSharp.slider.setBounds (half);
+        tameRinging.name.setBounds (row.removeFromLeft (98));
+        tameRinging.slider.setBounds (row);
         info.setBounds (d.removeFromBottom (20));
     }
 }
@@ -616,10 +724,11 @@ void MacAndCheeseEditor::timerCallback()
     messageLabel.setColour (juce::Label::textColourId, snap.messageIsError ? colours::error : colours::dim);
 
     auto fmt = [] (double db) { return (db >= 0 ? "+" : "") + juce::String (db, 1) + " dB"; };
-    for (auto* k : { &unclump, &monoBass, &midEq, &sideEq, &smoothing, &maxEq })
+    for (auto* k : { &unclump, &monoBass, &tame, &midEq, &sideEq, &smoothing, &maxEq })
         k->value.setText (k->slider.getTextFromValue (k->slider.getValue()), juce::dontSendNotification);
-    for (auto& k : bands)
-        k.value.setText (k.slider.getTextFromValue (k.slider.getValue()), juce::dontSendNotification);
+    for (auto* row : { &bands, &tameBands })
+        for (auto& k : *row)
+            k.value.setText (k.slider.getTextFromValue (k.slider.getValue()), juce::dontSendNotification);
     const std::pair<AutoKnob*, float> lk[] = { { &clip, proc.effClipDb.load() }, { &gain, proc.gainIntoLimiterDb.load() },
                                                { &ceiling, proc.effCeilingDb.load() } };
     for (auto [k, now] : lk)
@@ -641,7 +750,11 @@ void MacAndCheeseEditor::timerCallback()
         bandMeter.db[(size_t) b] = proc.bandReduction[(size_t) b].load();
         bandMeter.boost[(size_t) b] = proc.bandBoost[(size_t) b].load();
     }
-    bandMeter.maxBoost = (float) maxBoost.getValue();
+    bandMeter.maxBoost = (float) maxBoost.slider.getValue();
+    for (int p = 0; p < mm::Tame::displayPoints; ++p)
+        tameView.cut[(size_t) p] = proc.tameReduction[(size_t) p].load();
+    if (showTame)
+        tameView.repaint();
     bandMeter.repaint();
 
     const bool limOn = limiterButton.getToggleState(), lm = levelMatchButton.getToggleState();
