@@ -166,14 +166,14 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
     Knob midEq, sideEq, smoothing, maxEq;
     std::array<Knob, mm::prepBands> bands, tameBands; // per band: Unclump or Tame, following the Fix display
-    // a horizontal bar with its name on the left (Max boost, Sharpness, Hits <-> Ringing)
+    // a horizontal bar with its name on the left (Max boost)
     struct Bar
     {
         juce::Label name;
         juce::Slider slider { juce::Slider::LinearBar, juce::Slider::TextBoxRight };
         std::unique_ptr<Attachment> att;
     };
-    Bar maxBoost, tameSharp, tameRinging;
+    Bar maxBoost;
     void setupBar (Bar&, const juce::String& name, const char* paramId, const juce::String& tip);
     juce::Label info;
 

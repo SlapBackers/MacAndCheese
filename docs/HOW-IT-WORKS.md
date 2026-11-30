@@ -29,13 +29,11 @@ References are analysed the moment you drop them in, from the whole file.
 **Tame** (resonances, soothe-style). Some notes ring out: a whistling guitar, a harsh vocal at 3 kHz, a boomy room note. Tame finds them and dips just those frequencies, only while they ring.
 
 1. Every ~11 ms, Mid and Side are analysed with a 2048-point FFT (sqrt-Hann windows, 75 % overlap; 4096 at 88.2/96 kHz).
-2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood. Anything more than 4 dB above it is a resonance.
-3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with its own attack and release.
+2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood (about 0.6 octave around it). Anything more than 4 dB above it is a resonance.
+3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with a fixed attack (about 20 ms) and release (about 160 ms).
 
 - **Tame** (main window): how deep it cuts. At 100 %, a resonance is pulled down to its neighbours.
 - **Per band** (Details): where Tame works harder (up to 2×) or softer (0 % = off in that band). 50 % = normal.
-- **Sharpness** (Details): how wide "neighbourhood" is: 1 octave (broad bumps count too, gentle dips) to 1/6 octave (only sharp peaks, narrow notches).
-- **Hits ↔ Ringing** (Details): fast, to catch cymbal and snare hits, or slow, for sustained ringing.
 - **Δ**: hear only what Tame removes. It should sound like ringing, not music.
 - Adds about 43 ms of latency, only while Tame is above 0 %.
 - Unlike Unclump and Match, Tame doesn't use the reference yet (see the [roadmap](../ROADMAP.md)), and the match is computed without it.

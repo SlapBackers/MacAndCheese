@@ -42,7 +42,7 @@ Mono bass → Tame → Unclump          →     Match EQ → Character → Clipp
 Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that stick out above the sound's own smoothed spectrum, only while they ring. The goal is to help you use your ears, not to replace them (chain: Mono bass → Tame → Unclump → Match).
 - **Main window**: a Tame knob (how deep it cuts), the third knob in Fix. The display area gets two tabs: **Tame** (live reduction curve: dips where it cuts) and **Unclump** (band meters).
 - **Δ listen** on Tame and on Unclump: hear only what each removes.
-- **Details**: Tame per band (Bottom / Mud / Body / Bite / Fizz: where it works harder or softer), **Sharpness** (narrow notches ↔ broad dips), **Hits ↔ Ringing** (reacts to quick hits or to sustained ringing).
+- **Details**: Tame per band (Bottom / Mud / Body / Bite / Fizz: where it works harder or softer). Sharpness and Hits ↔ Ringing were tried and removed: too subtle to be worth a control.
 - Deepest cut **fixed at 12 dB** (may become a setting later).
 - Adds about 20–40 ms of latency.
 

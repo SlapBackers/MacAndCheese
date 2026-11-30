@@ -522,8 +522,6 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
     for (int b = 0; b < mm::prepBands; ++b)
         setupKnob (tameBands[(size_t) b], bandNames[b], tameIds[b], "Where Tame works harder (up to 2x) or softer (0 % = off in this band)");
     setupBar (maxBoost, "MAX BOOST", "maxBoost", "Unclump cuts only at 0 dB. Above: it may also lift a band that dips below the reference, up to this much");
-    setupBar (tameSharp, "SHARPNESS", "tameSharpness", "Broad, gentle dips (left) to narrow notches on single resonances (right)");
-    setupBar (tameRinging, juce::String::fromUTF8 ("HITS \xe2\x86\x94 RINGING"), "tameRinging", "React to quick hits like cymbals (left) or to sustained ringing (right)");
     info.setFont (juce::FontOptions (12.0f));
     info.setColour (juce::Label::textColourId, colours::dim);
     addAndMakeVisible (info);
@@ -551,7 +549,7 @@ void MacAndCheeseEditor::setDetails (bool on)
 {
     details = on;
     std::vector<juce::Component*> panel { &eqMode, &curve, &info }, unclumpRow { &maxBoost.name, &maxBoost.slider },
-                                  tameRow { &tameSharp.name, &tameSharp.slider, &tameRinging.name, &tameRinging.slider };
+                                  tameRow;
     for (auto* k : { &midEq, &sideEq, &smoothing, &maxEq })
         panel.insert (panel.end(), { &k->slider, &k->name, &k->value });
     for (int b = 0; b < mm::prepBands; ++b)
@@ -688,12 +686,6 @@ void MacAndCheeseEditor::resized()
         auto row = d.removeFromTop (24);
         maxBoost.name.setBounds (row.withWidth (90));
         maxBoost.slider.setBounds (row.withTrimmedLeft (90));
-        auto half = row.removeFromLeft (row.getWidth() / 2 - 4);
-        row.removeFromLeft (8);
-        tameSharp.name.setBounds (half.removeFromLeft (72));
-        tameSharp.slider.setBounds (half);
-        tameRinging.name.setBounds (row.removeFromLeft (98));
-        tameRinging.slider.setBounds (row);
         info.setBounds (d.removeFromBottom (20));
     }
 }

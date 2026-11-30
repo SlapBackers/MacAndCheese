@@ -46,8 +46,6 @@ MacAndCheeseProcessor::MacAndCheeseProcessor()
         pTameBand[(size_t) b] = apvts.getRawParameterValue (tameBandIds[b]);
     }
     pTame = apvts.getRawParameterValue ("tame");
-    pTameSharp = apvts.getRawParameterValue ("tameSharpness");
-    pTameRinging = apvts.getRawParameterValue ("tameRinging");
     pDeltaTame = apvts.getRawParameterValue ("deltaTame");
     pDeltaUnclump = apvts.getRawParameterValue ("deltaUnclump");
     pProfile = apvts.getRawParameterValue ("profile");
@@ -85,9 +83,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
     l.add (std::make_unique<F> (juce::ParameterID { "maxBoost", 1 }, "Max Boost", juce::NormalisableRange<float> (0.0f, 6.0f, 0.1f), 0.0f, db));
     // Tame (resonances)
     l.add (std::make_unique<F> (juce::ParameterID { "tame", 1 }, "Tame", percent, 0.0f, pct));
-    l.add (std::make_unique<F> (juce::ParameterID { "tameSharpness", 1 }, "Tame Sharpness", percent, 50.0f, pct));
-    l.add (std::make_unique<F> (juce::ParameterID { "tameRinging", 1 }, "Tame Hits-Ringing", percent, 30.0f,
-                                juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v < 1.0f ? juce::String ("hits") : v > 99.0f ? juce::String ("ringing") : juce::String (juce::roundToInt (v)) + " %"; })));
     for (int b = 0; b < mm::prepBands; ++b)
         l.add (std::make_unique<F> (juce::ParameterID { tameBandIds[b], 1 }, juce::String ("Tame ") + bandNames[b], percent, 50.0f, // 50 % = normal
                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("normal") : juce::String (juce::roundToInt (v)) + " %"; })));
@@ -622,8 +617,6 @@ mm::TameSettings MacAndCheeseProcessor::tameSettings() const
 {
     mm::TameSettings s;
     s.amount = pTame->load() * 0.01f;
-    s.sharpness = pTameSharp->load() * 0.01f;
-    s.ringing = pTameRinging->load() * 0.01f;
     for (int b = 0; b < mm::prepBands; ++b)
         s.bands[(size_t) b] = pTameBand[(size_t) b]->load() / 50.0f; // 50 % = normal, 100 % = 2x
     return s;

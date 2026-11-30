@@ -23,8 +23,6 @@ Plain names for now; fun names come back later as hover explanations.
 | `tame` | Tame | 0–100 % | 0 % | 1 Fix the mix |
 | `deltaTame`, `deltaUnclump` | Δ (listen to what is removed) | on / off (not automatable) | off | 1 Fix the mix, next to each tab |
 | `tameBottom` … `tameFizz` | Tame per band | 0–100 % (50 % = normal) | 50 % | Details (Tame tab) |
-| `tameSharpness` | Sharpness | 0–100 % | 50 % | Details (Tame tab) |
-| `tameRinging` | Hits ↔ Ringing | 0–100 % | 30 % | Details (Tame tab) |
 | `match` | Match | 0–100 % | 100 % | 2 Match (hero knob) |
 | `clip` / `clipAuto` | Clip | 0–9 dB / Auto | Auto | 3 Loudness |
 | `gain` / `gainAuto` | Gain | −12…+36 dB / Auto | Auto | 3 Loudness |

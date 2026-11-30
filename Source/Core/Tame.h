@@ -2,10 +2,8 @@
     Mac and Cheese - Tame: soothe-style resonance taming.
 
     Short-time FFT on mid and side (sqrt-Hann windows, 75 % overlap). In every frame each frequency is compared
-    with the spectrum smoothed around it; what sticks out is a resonance and is cut by that much, times Tame and
-    the band's weight, never more than maxCutDb.
-      - Sharpness: how wide the smoothing is (wide = broad bumps count too, narrow = only sharp peaks).
-      - Hits <-> Ringing: attack/release of the cuts (fast for hits, slow for sustained ringing).
+    with the spectrum smoothed around it (about 0.6 octave wide); what sticks out is a resonance and is cut by
+    that much, times Tame and the band's weight, never more than maxCutDb, with a fixed attack and release.
     Latency = FFT size (about 43 ms at 44.1/48 kHz). The optional delta output is what was removed.
 */
 #pragma once
@@ -19,8 +17,6 @@ namespace mm
 struct TameSettings
 {
     float amount = 0.0f;                                 // 0..1
-    float sharpness = 0.5f;                              // 0 = broad dips, 1 = narrow notches
-    float ringing = 0.3f;                                // 0 = hits (fast), 1 = ringing (slow)
     std::array<float, prepBands> bands { 1, 1, 1, 1, 1 }; // weight per band: 1 = normal, 0..2
 };
 
@@ -29,6 +25,7 @@ class Tame
 public:
     static constexpr float maxCutDb = 12.0f; // fixed for now (could become a setting)
     static constexpr float threshold = 4.0f; // dB above the smoothed spectrum before anything counts as a resonance
+    static constexpr float widthOct = 7.0f / 12.0f, followMs = 76.0f, attackMs = 19.0f, releaseMs = 162.0f;
     static constexpr int displayPoints = 64; // reduction curve, log-spaced 20 Hz - 20 kHz
     using Curve = std::array<float, displayPoints>;
 
@@ -138,7 +135,7 @@ private:
         // power per bin, followed over a few frames (a single frame of noise has random spikes),
         // and its running sum for the smoothed spectrum
         const float frameMs = 1000.0f * (float) hop / (float) sr;
-        const float follow = 1.0f - std::exp (-frameMs / juce::jmap (set.ringing, 40.0f, 160.0f));
+        const float follow = 1.0f - std::exp (-frameMs / followMs);
         float top = -200.0f;
         sum[0] = 0.0;
         for (int k = 0; k < bins; ++k)
@@ -151,10 +148,9 @@ private:
             sum[(size_t) k + 1] = sum[(size_t) k] + lvl;
         }
 
-        // smoothing width: 1 octave (broad) .. 1/6 octave (narrow); attack/release from Hits <-> Ringing
-        const float halfOct = std::pow (2.0f, juce::jmap (set.sharpness, 1.0f, 1.0f / 6.0f) * 0.5f) - 1.0f;
-        const float att = 1.0f - std::exp (-frameMs / juce::jmap (set.ringing, 1.0f, 60.0f));
-        const float rel = 1.0f - std::exp (-frameMs / juce::jmap (set.ringing, 60.0f, 400.0f));
+        const float halfOct = std::pow (2.0f, widthOct * 0.5f) - 1.0f;
+        const float att = 1.0f - std::exp (-frameMs / attackMs);
+        const float rel = 1.0f - std::exp (-frameMs / releaseMs);
         for (int k = 1; k < bins; ++k)
         {
             float target = 0.0f;

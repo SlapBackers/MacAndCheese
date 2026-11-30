@@ -207,8 +207,6 @@ private:
     std::atomic<float>* pMaxBoost = nullptr;
     std::array<std::atomic<float>*, mm::prepBands> pBand {}, pTameBand {};
     std::atomic<float>* pTame = nullptr;
-    std::atomic<float>* pTameSharp = nullptr;
-    std::atomic<float>* pTameRinging = nullptr;
     std::atomic<float>* pDeltaTame = nullptr;
     std::atomic<float>* pDeltaUnclump = nullptr;
     std::atomic<float>* pProfile = nullptr;
