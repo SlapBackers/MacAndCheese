@@ -4,9 +4,9 @@
     Unclump ("dynamic match"): mid and side are split into 5 bands (Linkwitz-Riley, phase-compensated so the
     bands sum flat). Each band's level is followed *relative to the rest of the mix* (everything but that band),
     so song dynamics are left alone and a swelling band isn't hidden by the mix swelling with it.
-    Learning stores where that relative level usually sits (percentiles) in the track and in a reference;
-    when the track's band climbs further above its usual level than the reference's ever does (mud building
-    up, harsh cymbal hits), it is pulled down to the reference's spread. Cut-only unless Max boost (0-6 dB) allows lifting a band.
+    Learning stores where that relative level usually sits in the reference (its median). Live, each band is
+    levelled toward it, both ways, slowly (a spectral leveller): ratio 1:1 = off, 4:1 = three quarters of the way,
+    inf:1 = glued to the reference's level. Range caps how far a band may move (up or down).
 
     Mono bass: side high-pass (24 dB/oct) = mono low end below the chosen frequency (monoBass(), first in the chain).
     The same class runs live and offline (to analyse, and to match the master on the prepped track).
@@ -33,11 +33,13 @@ struct BandStats
 
 struct PrepSettings
 {
-    float amount = 0.0f;                      // Unclump 0..1
-    std::array<float, prepBands> bands { 1, 1, 1, 1, 1 }; // 1 = match the reference, up to 2
-    float maxBoostDb = 0.0f;                  // 0 = cut only
+    static constexpr float infRatio = 20.0f;  // the top of the ratio knob means inf:1
+    float ratio = 1.0f;                       // Unclump, 1 = off
+    std::array<float, prepBands> bands { 1, 1, 1, 1, 1 }; // weight per band, 1 = normal, 0..2
+    float rangeDb = 6.0f;                     // furthest a band may move, up or down
     float monoHz = 0.0f;                      // < 20 = off
-    bool active() const noexcept { return amount > 0.0f || monoHz >= 20.0f; }
+    float slope() const noexcept { return ratio >= infRatio ? 1.0f : 1.0f - 1.0f / juce::jmax (1.0f, ratio); }
+    bool active() const noexcept { return ratio > 1.0f || monoHz >= 20.0f; }
 };
 
 class Prep
@@ -67,19 +69,13 @@ public:
         boost = {};
     }
 
-    // track and reference statistics -> mapping tables (call before processing; not real time)
+    // the reference's usual band levels: where each band is levelled toward (track stats: only needed to be valid)
     void setStats (const BandStats& track, const BandStats& ref)
     {
         has = track.valid && ref.valid;
         for (int c = 0; c < 2; ++c)
             for (int b = 0; b < prepBands; ++b)
-                for (int p = 0; p < prepPoints; ++p)
-                {
-                    auto& t = track.q[(size_t) c][(size_t) b];
-                    auto& r = ref.q[(size_t) c][(size_t) b];
-                    x[(size_t) c][(size_t) b][(size_t) p] = t[(size_t) p] + 1e-3f * (float) p; // strictly increasing
-                    y[(size_t) c][(size_t) b][(size_t) p] = t[0] + juce::jmax (0.0f, r[(size_t) p] - r[0]);
-                }
+                centre[(size_t) c][(size_t) b] = ref.q[(size_t) c][(size_t) b][0];
     }
 
     // Mono bass, in place on the side channel (first in the chain)
@@ -92,10 +88,10 @@ public:
             s[i] = monoHp[1].processSample (0, monoHp[0].processSample (0, s[i]));
     }
 
-    // Unclump, in place, mid and side. dm/ds (optional): what was removed.
+    // Unclump, in place, mid and side. dm/ds (optional): what was removed (negative where a band was lifted).
     void process (float* m, float* s, int n, const PrepSettings& set, float* dm = nullptr, float* ds = nullptr) noexcept
     {
-        mix.setTargetValue (set.amount > 0.0f ? 1.0f : 0.0f);
+        mix.setTargetValue (set.ratio > 1.0f ? 1.0f : 0.0f);
         if (! mix.isSmoothing() && mix.getTargetValue() == 0.0f)
         {
             for (auto* d : { dm, ds })
@@ -106,6 +102,7 @@ public:
         for (int b = 0; b < prepBands; ++b)
             coef[(size_t) b] = { tc (attackMs[(size_t) b]), tc (releaseMs[(size_t) b]) };
         const float mixA = tc (50.0f), mixR = tc (400.0f);
+        const float slope = set.slope();
 
         for (int i = 0; i < n; ++i)
         {
@@ -123,10 +120,11 @@ public:
                     for (int b = 0; b < prepBands; ++b)
                     {
                         float g = 0.0f;
-                        if (has && set.amount > 0.0f)
+                        if (has && slope > 0.0f)
                         {
                             const float rel = relDb (env[(size_t) c][(size_t) b], mixEnv);
-                            g = juce::jlimit (-18.0f, set.maxBoostDb, map (c, b, rel) * set.amount * set.bands[(size_t) b]);
+                            const float s = juce::jmin (1.0f, slope * set.bands[(size_t) b]); // never past the reference
+                            g = juce::jlimit (-set.rangeDb, set.rangeDb, (centre[(size_t) c][(size_t) b] - rel) * s);
                         }
                         gainTarget[(size_t) c][(size_t) b] = juce::Decibels::decibelsToGain (g);
                         reduction[(size_t) b] = juce::jmax (reduction[(size_t) b], -g);
@@ -209,7 +207,8 @@ public:
     }
 
 private:
-    static constexpr std::array<float, prepBands> attackMs { 50, 30, 20, 10, 5 }, releaseMs { 200, 150, 120, 100, 80 };
+    // slow detectors: levelling, not catching single hits (fast ones made the delta sound gated)
+    static constexpr std::array<float, prepBands> attackMs { 200, 150, 120, 100, 80 }, releaseMs { 600, 500, 400, 400, 400 };
 
     // band level relative to the rest of the mix (floored at 5 % of the mix: the envelopes have different speeds)
     static float relDb (float band, float mixPower) noexcept
@@ -233,28 +232,13 @@ private:
         out[2] = align[5].processSample (c, out[2]);
     }
 
-    // track relative level -> gain (dB): pull the track's spread above its median down to the reference's
-    float map (int c, int b, float rel) const noexcept
-    {
-        const auto& xs = x[(size_t) c][(size_t) b];
-        const auto& ys = y[(size_t) c][(size_t) b];
-        if (rel <= xs[0]) return 0.0f;
-        for (int p = 1; p < prepPoints; ++p)
-            if (rel <= xs[(size_t) p])
-            {
-                const float t = (rel - xs[(size_t) p - 1]) / (xs[(size_t) p] - xs[(size_t) p - 1]);
-                return ys[(size_t) p - 1] + t * (ys[(size_t) p] - ys[(size_t) p - 1]) - rel;
-            }
-        return ys[prepPoints - 1] - xs[prepPoints - 1];
-    }
-
     double sr = 44100.0;
     std::array<juce::dsp::LinkwitzRileyFilter<float>, prepBands - 1> split;
     std::array<juce::dsp::LinkwitzRileyFilter<float>, 6> align;
     std::array<juce::dsp::StateVariableTPTFilter<float>, 2> monoHp;
     juce::SmoothedValue<float> mix;
     std::array<std::array<float, prepBands>, 2> env {}, gainTarget {}, gainLin {};
-    std::array<std::array<std::array<float, prepPoints>, prepBands>, 2> x {}, y {};
+    std::array<std::array<float, prepBands>, 2> centre {};
     std::array<float, prepBands> reduction {}, boost {};
     float mixEnv = 0.0f;
     int ctl = 0;

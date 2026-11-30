@@ -137,12 +137,12 @@ int tameTest()
         return std::pair<std::vector<float>, std::vector<float>> (m, sd);
     };
     struct Out { std::vector<float> m, s, dm, ds; int latency; };
-    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, float amount)
+    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, float depthDb)
     {
         mm::Tame t;
         t.prepare (sr);
         mm::TameSettings set;
-        set.amount = amount;
+        set.depthDb = depthDb;
         Out o { x.first, x.second, std::vector<float> ((size_t) n), std::vector<float> ((size_t) n), t.getLatencySamples() };
         for (int i = 0; i < n; i += 512)
         {
@@ -177,11 +177,14 @@ int tameTest()
         return 10.0 * std::log10 (e + 1e-20);
     };
     const auto ringing = make (0.05f), smooth = make (0.0f);
-    const auto on = run (ringing, 1.0f), off = run (ringing, 0.0f), flat = run (smooth, 1.0f);
+    const auto on = run (ringing, 12.0f), deep = run (ringing, 24.0f), off = run (ringing, 0.0f), flat = run (smooth, 12.0f);
     const double toneCut = toneDb (ringing.first, 3000.0f) - toneDb (on.m, 3000.0f);
+    const double deepCut = toneDb (ringing.first, 3000.0f) - toneDb (deep.m, 3000.0f);
     const double bodyChange = std::abs (bandDb (off.m, 800.0) - bandDb (on.m, 800.0)); // same delay on both sides
-    std::cout << "  info  Tame 100 %: 3 kHz ringing -" << juce::String (toneCut, 1) << " dB, noise at 800 Hz changed " << juce::String (bodyChange, 2) << " dB\n";
-    check (toneCut > 4.0 && toneCut < 14.0, "Tame cuts a ringing resonance (no more than 12 dB + its own leakage)");
+    std::cout << "  info  Tame 12 dB: 3 kHz ringing -" << juce::String (toneCut, 1) << " dB (24 dB: -" << juce::String (deepCut, 1)
+              << " dB), noise at 800 Hz changed " << juce::String (bodyChange, 2) << " dB\n";
+    check (toneCut > 8.0 && toneCut < 14.0, "Tame 12 dB cuts a ringing resonance by about 12 dB");
+    check (deepCut > toneCut + 6.0, "Tame 24 dB goes past it: deeper than its neighbours (too much is possible)");
     check (bodyChange < 1.0, "Tame leaves the rest of the spectrum alone");
     const double smoothChange = std::abs (bandDb (smooth.first, 3000.0) - bandDb (flat.m, 3000.0));
     check (smoothChange < 1.5, "Tame barely touches a smooth mix (" + juce::String (smoothChange, 2) + " dB at 3 kHz)");
@@ -192,7 +195,7 @@ int tameTest()
         errOff = std::max (errOff, std::abs (off.m[(size_t) i] - dry));
         errDelta = std::max (errDelta, std::abs (on.m[(size_t) i] + on.dm[(size_t) i] - dry));
     }
-    check (errOff < 1e-4f, "Tame 0 %: output = input, delayed by its latency (" + juce::String (on.latency) + " samples)");
+    check (errOff < 1e-4f, "Tame 0 dB: output = input, delayed by its latency (" + juce::String (on.latency) + " samples)");
     check (errDelta < 1e-4f, "Tame delta = exactly what was removed (output + delta = input)");
     return failures;
 }
@@ -225,44 +228,36 @@ int prepTest()
     const auto rs = mm::Prep::analyse (ref.first, ref.second, sr);
     const auto ts = mm::Prep::analyse (bad.first, bad.second, sr);
     auto spread = [] (const mm::BandStats& st) { return st.q[0][1][3] - st.q[0][1][0]; }; // mid, Mud band: p95 - p50
-    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, const mm::BandStats& t, float amount)
+    struct Run { mm::BandStats st; std::array<float, mm::prepBands> cut, up; float change; };
+    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, float ratio, float rangeDb)
     {
         mm::Prep p;
         p.prepare (sr, 512);
-        p.setStats (t, rs);
+        p.setStats (ts, rs);
         mm::PrepSettings set;
-        set.amount = amount;
+        set.ratio = ratio;
+        set.rangeDb = rangeDb;
+        const auto dry = x.first;
         p.process (x.first.data(), x.second.data(), n, set);
-        const auto red = p.popReduction();
-        return std::make_pair (mm::Prep::analyse (x.first, x.second, sr), red);
+        float change = 0;
+        for (int i = 0; i < n; ++i) change = std::max (change, std::abs (x.first[(size_t) i] - dry[(size_t) i]));
+        const auto cut = p.popReduction();
+        return Run { mm::Prep::analyse (x.first, x.second, sr), cut, p.popBoost(), change };
     };
-    const auto fixed = run (bad, ts, 1.0f);
-    const auto same = run (ref, rs, 1.0f);
+    const auto mild = run (bad, 2.0f, 12.0f), hard = run (bad, mm::PrepSettings::infRatio, 12.0f), capped = run (bad, mm::PrepSettings::infRatio, 3.0f);
     std::cout << "  info  Unclump, Mud band swell (p95-p50): reference " << juce::String (spread (rs), 1) << " dB, bad mix "
-              << juce::String (spread (ts), 1) << " dB -> " << juce::String (spread (fixed.first), 1) << " dB after Unclump (max cut "
-              << juce::String (fixed.second[1], 1) << " dB)\n";
-    check (spread (fixed.first) < spread (ts) - 1.5f, "Unclump evens out a swelling mud band");
-    float maxSame = 0;
-    for (auto r : same.second) maxSame = std::max (maxSame, r);
-    check (maxSame < 1.5f, "Unclump leaves a mix that already matches the reference (max cut " + juce::String (maxSame, 1) + " dB)");
-    check (fixed.second[3] < 1.5f && fixed.second[4] < 1.5f, "Unclump leaves healthy bands alone (Bite/Fizz)");
-    {
-        // Max boost: a steady mix against a reference whose mud swells -> Unclump lifts the mud
-        mm::Prep p;
-        p.prepare (sr, 512);
-        p.setStats (rs, ts);
-        mm::PrepSettings set;
-        set.amount = 1.0f;
-        set.maxBoostDb = 3.0f;
-        auto x = ref;
-        p.process (x.first.data(), x.second.data(), n, set);
-        const float up = p.popBoost()[1];
-        check (up > 1.0f && up <= 3.0f, "Max boost 3 dB: lifts a band, no more than +3 dB (Mud +" + juce::String (up, 1) + " dB)");
-    }
+              << juce::String (spread (ts), 1) << " dB -> 2:1 " << juce::String (spread (mild.st), 1) << " dB, inf:1 "
+              << juce::String (spread (hard.st), 1) << " dB\n";
+    check (spread (mild.st) < spread (ts) - 0.5f, "Unclump 2:1 evens out a swelling mud band (slowly: a 1 s swell is only partly caught)");
+    check (spread (hard.st) < spread (mild.st) - 0.5f, "Unclump inf:1 levels harder than 2:1 (too much is possible)");
+    float most = 0;
+    for (int b = 0; b < mm::prepBands; ++b) most = std::max ({ most, capped.cut[(size_t) b], capped.up[(size_t) b] });
+    check (most <= 3.01f, "Range 3 dB: no band moves more than 3 dB (" + juce::String (most, 2) + " dB)");
+    check (run (bad, 1.0f, 12.0f).change == 0.0f, "Unclump 1:1 (off): output = input");
     return failures;
 }
 
-// Real songs: flowtest --real <mix> <reference> [band %]. Learn (in 2 s chunks, GUI timer running), then Unclump at 100 %.
+// Real songs: flowtest --real <mix> <reference> [band %]. Learn (in 2 s chunks, GUI timer running), then Unclump at 4:1.
 int realTest (const juce::File& mixFile, const juce::File& refFile, float bandPct)
 {
     juce::AudioFormatManager fm;
@@ -318,7 +313,7 @@ int realTest (const juce::File& mixFile, const juce::File& refFile, float bandPc
     pump (500);
 
     auto* u = proc.apvts.getParameter ("unclump");
-    u->setValueNotifyingHost (1.0f);
+    u->setValueNotifyingHost (u->convertTo0to1 (4.0f)); // 4:1
     for (auto* id : { "bandBottom", "bandMud", "bandBody", "bandBite", "bandFizz" })
         proc.apvts.getParameter (id)->setValueNotifyingHost (bandPct / 100.0f);
     pump (12000); // re-match on the prepped track
@@ -330,11 +325,11 @@ int realTest (const juce::File& mixFile, const juce::File& refFile, float bandPc
               << ") > gain " << juce::String (proc.gainIntoLimiterDb.load(), 1) << " dB > limiter max " << juce::String (proc.maxGrDb.load(), 1)
               << " dB, ceiling " << juce::String (proc.effCeilingDb.load(), 1) << "\n";
     const char* names[] = { "Bottom", "Mud", "Body", "Bite", "Fizz" };
-    std::cout << "Unclump 100 %, bands " << bandPct << " %: max cut / time cutting more than 1 dB\n";
+    std::cout << "Unclump 4:1, bands " << bandPct << " %: max cut / time cutting more than 1 dB\n";
     for (int b = 0; b < mm::prepBands; ++b)
         std::cout << "  " << names[b] << ": " << juce::String (maxRed[(size_t) b], 1) << " dB, " << juce::roundToInt (100.0 * busy[(size_t) b] / blocks) << " %\n";
 
-    // Tame 50 % alone: where it cuts, how deep, how often
+    // Tame 12 dB alone: where it cuts, how deep, how often
     u->setValueNotifyingHost (0.0f);
     proc.apvts.getParameter ("tame")->setValueNotifyingHost (0.5f);
     pump (500);
@@ -355,7 +350,7 @@ int realTest (const juce::File& mixFile, const juce::File& refFile, float bandPc
     std::vector<int> order (mm::Tame::displayPoints);
     std::iota (order.begin(), order.end(), 0);
     std::sort (order.begin(), order.end(), [&] (int x, int y) { return often[(size_t) x] > often[(size_t) y]; });
-    std::cout << "Tame 50 %: most active frequencies (max cut / time cutting more than 1 dB)\n";
+    std::cout << "Tame 12 dB: most active frequencies (max cut / time cutting more than 1 dB)\n";
     for (int i = 0; i < 6; ++i)
     {
         const int p = order[(size_t) i];
@@ -619,7 +614,7 @@ int main (int argc, char* argv[])
     pump (400);
     check (transparency() < 1e-3, "Match knob at 0% is transparent");
     proc->apvts.getParameter ("match")->setValueNotifyingHost (1.0f);
-    proc->apvts.getParameter ("smoothing")->setValueNotifyingHost (0.6f);
+    { auto* sm = proc->apvts.getParameter ("smoothing"); sm->setValueNotifyingHost (sm->convertTo0to1 (1.0f)); } // 1 octave
     proc->apvts.getParameter ("eqMode")->setValueNotifyingHost (0.0f);
     proc->selectSlot (0);
     pump (1500);
@@ -654,15 +649,15 @@ int main (int argc, char* argv[])
     {
         auto setP = [&] (const char* id, float v) { auto* p = proc->apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
         proc->apvts.getParameter ("limiter")->setValueNotifyingHost (1.0f);
-        const auto before = measure ("PREP off, EQ smoothing 60 % (baseline)");
-        check (std::abs (before.first - refLoud (refBright)) < 1.0, "EQ smoothing 60 %: loudness still matches the reference");
-        setP ("unclump", 100.0f);
+        const auto before = measure ("PREP off, EQ smoothing 1 octave (baseline)");
+        check (std::abs (before.first - refLoud (refBright)) < 1.0, "EQ smoothing 1 octave: loudness still matches the reference");
+        setP ("unclump", 4.0f);
         setP ("monoBase", 120.0f);
         const double t0 = juce::Time::getMillisecondCounterHiRes();
         const double g0 = proc->getSnapshot().gainDb;
         pump (8000); // re-match runs in the background after a 0.5 s pause
         std::cout << "  info  waited " << juce::roundToInt ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0) << " s for the re-match; loudness gain " << g0 << " -> " << proc->getSnapshot().gainDb << " dB\n";
-        auto prepped = measure ("PREP on (Unclump 100 %, Mono base 120 Hz)");
+        auto prepped = measure ("PREP on (Unclump 4:1, Mono base 120 Hz)");
         check (std::abs (prepped.first - before.first) < 1.0 && prepped.second <= -0.9f, "PREP on: loudness kept (re-matched on the prepped track), ceiling holds");
     }
 

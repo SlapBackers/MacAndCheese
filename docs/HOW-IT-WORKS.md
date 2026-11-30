@@ -30,25 +30,25 @@ References are analysed the moment you drop them in, from the whole file.
 
 1. Every ~11 ms, Mid and Side are analysed with a 2048-point FFT (sqrt-Hann windows, 75 % overlap; 4096 at 88.2/96 kHz).
 2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood (about 0.6 octave around it). Anything more than 3 dB above it is a resonance.
-3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with a fixed attack (about 20 ms) and release (about 160 ms). The cut is smoothed across neighbouring frequencies, so it never digs a single razor-thin notch (those smear in time and sound watery).
+3. A resonance 6 dB or more above its neighbourhood is cut by the full **Tame** depth (smaller ones proportionally), times the band's weight, with a fixed attack (about 20 ms) and release (about 160 ms). The cut is smoothed across neighbouring frequencies, so it never digs a single razor-thin notch (those smear in time and sound watery).
 
-- **Tame** (main window): how deep it cuts. At 100 %, a resonance is pulled down to its neighbours.
+- **Tame** (main window): depth, 0–24 dB. Around 6–9 dB a resonance sits level with its neighbours; above that Tame cuts past them, and pushed hard the sound goes hollow and dull. That is on purpose: turn it up until you hear it, then back off.
 - **Per band** (Details): where Tame works harder (up to 2×) or softer (0 % = off in that band). 50 % = normal.
 - **Δ**: hear only what Tame removes. It should sound like ringing, not music.
 - Adds about 43 ms of latency, always (even at 0 %), so automating Tame never makes the DAW re-align tracks mid-song.
 - Unlike Unclump and Match, Tame doesn't use the reference yet (see the [roadmap](../ROADMAP.md)), and the match is computed without it.
 
-**Unclump** (dynamic match, the part Matchering doesn't have). A static EQ can't fix mud that only blooms in the chorus, or cymbals that only bite on some hits. Unclump works on how each band *moves*:
+**Unclump** (a spectral leveller, the part Matchering doesn't have). A static EQ can't fix mud that only blooms in the chorus, or a thin verse next to a thick chorus. Unclump keeps each band's balance steady, slowly, in both directions:
 
 1. Mid and Side are split into 5 bands with phase-aligned Linkwitz-Riley crossovers (they sum back flat): **Bottom** < 120 Hz < **Mud** < 500 Hz < **Body** < 2.5 kHz < **Bite** < 5 kHz < **Fizz**.
-2. Each band's level is followed **relative to the rest of the mix**. When the whole song gets louder, nothing happens. When one band swells above the others, that is the build-up.
-3. During Learn, the plugin stores how far each band usually climbs, in your track and in the reference: its typical level and its peaks (50th to 99th percentiles).
-4. Live, when a band climbs further above its usual level than the reference's ever does, it is pulled down to the reference's spread. Normal moments are left alone.
+2. Each band's level is followed slowly (about 0.1–0.2 s up, 0.4–0.6 s down) **relative to the rest of the mix**. When the whole song gets louder, nothing happens; when one band swells or thins out against the others, it moves.
+3. During Learn, the plugin stores where each band usually sits in the reference.
+4. Live, each band is levelled toward that: pulled down when it swells, lifted when it thins out.
 
-- **Unclump** sets the overall amount (0 % = off).
-- **Per band** (Details): 50 % = match the reference, 100 % = twice as strong, 0 % = leave that band alone. Cuts go down to −18 dB.
-- **Max boost** (Details): at 0 dB, Unclump only cuts. Above it, a band that dips below the reference can be lifted, up to that amount.
-- The band meters show each band's cut (and boost) live; **Δ** plays only what Unclump removes.
+- **Unclump** (main window): the ratio. 1:1 = off, 2:1 = halfway to the reference's level, ∞:1 = every band glued to it. Pushed hard the mix goes flat and lifeless: turn it up until you hear that, then back off.
+- **Per band** (Details): where it levels harder (up to 2×, never past the reference) or softer (0 % = off in that band). 50 % = normal.
+- **Range** (Details): the furthest a band may move, up or down (0–12 dB, default ±6).
+- The band meters show each band's move live (lifts up, cuts down); **Δ** plays the difference.
 
 The match (step 2) is computed on the **fixed** track, so the EQ doesn't try to correct what Unclump already handled.
 
@@ -66,7 +66,7 @@ Mac and Cheese turns the curve into an FIR filter and runs it live (partitioned 
 - **Match**: 0 % = your mix, 100 % = the full EQ and loudness match.
 - **Details**:
   - **Mid EQ / Side EQ**: how much of the curve applies to each.
-  - **EQ smoothing**: from a detailed curve to a broad tilt.
+  - **EQ smoothing**: how wide the curve is smoothed, 1/12 octave (every detail) to 2 octaves (a broad tilt). Default 0.37 octave, Matchering's own.
   - **Max EQ**: the largest boost or cut allowed (the loudness is re-matched with the capped curve).
   - **Linear phase** (exact, about 95 ms latency) or **Natural** (minimum phase, no pre-echo, about 10 ms), plus Tame's 43 ms in both. Not automatable: it changes the latency.
 

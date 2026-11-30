@@ -39,7 +39,7 @@ MacAndCheeseProcessor::MacAndCheeseProcessor()
     pLevelMatch = apvts.getRawParameterValue ("levelMatch");
     pUnclump = apvts.getRawParameterValue ("unclump");
     pMonoBase = apvts.getRawParameterValue ("monoBase");
-    pMaxBoost = apvts.getRawParameterValue ("maxBoost");
+    pUnclumpRange = apvts.getRawParameterValue ("unclumpRange");
     for (int b = 0; b < mm::prepBands; ++b)
     {
         pBand[(size_t) b] = apvts.getRawParameterValue (bandIds[b]);
@@ -74,15 +74,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     l.add (std::make_unique<F> (juce::ParameterID { "match", 1 }, "Match", percent, 100.0f, pct));
     // PREP (fix the mix)
-    l.add (std::make_unique<F> (juce::ParameterID { "unclump", 1 }, "Unclump", percent, 0.0f, pct));
+    {
+        juce::NormalisableRange<float> ratio (1.0f, mm::PrepSettings::infRatio, 0.01f);
+        ratio.setSkewForCentre (3.0f);
+        l.add (std::make_unique<F> (juce::ParameterID { "unclump", 1 }, "Unclump", ratio, 1.0f,
+                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                    {
+                                        return v <= 1.005f ? juce::String ("off") : v >= mm::PrepSettings::infRatio - 0.01f ? juce::String::fromUTF8 ("\xe2\x88\x9e:1")
+                                                                                                                            : juce::String (v, v < 10.0f ? 1 : 0) + ":1";
+                                    })));
+    }
     l.add (std::make_unique<F> (juce::ParameterID { "monoBase", 1 }, "Mono Bass", juce::NormalisableRange<float> (0.0f, 300.0f, 1.0f), 0.0f,
                                 juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v < 20.0f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " Hz"; })));
     for (int b = 0; b < mm::prepBands; ++b)
-        l.add (std::make_unique<F> (juce::ParameterID { bandIds[b], 1 }, bandNames[b], percent, 50.0f, // 50 % = match the reference
-                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("match") : juce::String (juce::roundToInt (v)) + " %"; })));
-    l.add (std::make_unique<F> (juce::ParameterID { "maxBoost", 1 }, "Max Boost", juce::NormalisableRange<float> (0.0f, 6.0f, 0.1f), 0.0f, db));
+        l.add (std::make_unique<F> (juce::ParameterID { bandIds[b], 1 }, bandNames[b], percent, 50.0f, // 50 % = normal
+                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("normal") : juce::String (juce::roundToInt (v)) + " %"; })));
+    l.add (std::make_unique<F> (juce::ParameterID { "unclumpRange", 1 }, "Unclump Range", juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 6.0f,
+                                juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (v, 1) + " dB"; })));
     // Tame (resonances)
-    l.add (std::make_unique<F> (juce::ParameterID { "tame", 1 }, "Tame", percent, 0.0f, pct));
+    l.add (std::make_unique<F> (juce::ParameterID { "tame", 1 }, "Tame", juce::NormalisableRange<float> (0.0f, mm::Tame::maxDepthDb, 0.1f), 0.0f, db));
     for (int b = 0; b < mm::prepBands; ++b)
         l.add (std::make_unique<F> (juce::ParameterID { tameBandIds[b], 1 }, juce::String ("Tame ") + bandNames[b], percent, 50.0f, // 50 % = normal
                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("normal") : juce::String (juce::roundToInt (v)) + " %"; })));
@@ -93,7 +103,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
     // EQ
     l.add (std::make_unique<F> (juce::ParameterID { "midEq", 1 }, "Mid EQ", percent, 100.0f, pct));
     l.add (std::make_unique<F> (juce::ParameterID { "sideEq", 1 }, "Side EQ", percent, 100.0f, pct));
-    l.add (std::make_unique<F> (juce::ParameterID { "smoothing", 1 }, "EQ Smoothing", percent, 0.0f, pct));
+    {
+        juce::NormalisableRange<float> oct (1.0f / 12.0f, 2.0f, 0.001f);
+        oct.setSkewForCentre (0.5f);
+        l.add (std::make_unique<F> (juce::ParameterID { "smoothing", 1 }, "EQ Smoothing", oct, 0.375f, // Matchering's own
+                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2) + " oct"; })));
+    }
     l.add (std::make_unique<F> (juce::ParameterID { "maxCorr", 1 }, "Max EQ", juce::NormalisableRange<float> (3.0f, 24.0f, 0.1f), 12.0f, db));
     l.add (std::make_unique<Ch> (juce::ParameterID { "eqMode", 1 }, "EQ Mode", juce::StringArray { "Linear", "Natural" }, 0,
                                  juce::AudioParameterChoiceAttributes().withAutomatable (false))); // changes the latency: never mid-song
@@ -342,7 +357,7 @@ mm::Config MacAndCheeseProcessor::configFor (double frac) const
 
 double MacAndCheeseProcessor::currentFrac() const
 {
-    return mm::lowessFracForSmoothing (pSmoothing->load() * 0.01);
+    return mm::lowessFracForOctaves (pSmoothing->load(), config);
 }
 
 void MacAndCheeseProcessor::loadReference (int slot, const juce::File& file)
@@ -600,18 +615,18 @@ void MacAndCheeseProcessor::matchSlots (std::vector<int> which)
 mm::PrepSettings MacAndCheeseProcessor::prepSettings() const
 {
     mm::PrepSettings s;
-    s.amount = pUnclump->load() * 0.01f;
+    s.ratio = pUnclump->load();
     s.monoHz = pMonoBase->load();
-    s.maxBoostDb = pMaxBoost->load();
+    s.rangeDb = pUnclumpRange->load();
     for (int b = 0; b < mm::prepBands; ++b)
-        s.bands[(size_t) b] = pBand[(size_t) b]->load() / 50.0f; // 50 % = 1x (match), 100 % = 2x
+        s.bands[(size_t) b] = pBand[(size_t) b]->load() / 50.0f; // 50 % = 1x (normal), 100 % = 2x
     return s;
 }
 
 mm::TameSettings MacAndCheeseProcessor::tameSettings() const
 {
     mm::TameSettings s;
-    s.amount = pTame->load() * 0.01f;
+    s.depthDb = pTame->load();
     for (int b = 0; b < mm::prepBands; ++b)
         s.bands[(size_t) b] = pTameBand[(size_t) b]->load() / 50.0f; // 50 % = normal, 100 % = 2x
     return s;
@@ -736,10 +751,10 @@ void MacAndCheeseProcessor::timerCallback()
         applyActiveSlot();
 
     const auto ps = prepSettings();
-    juce::String key = juce::String (ps.amount, 2) + ":" + juce::String ((int) ps.monoHz) + ":" + juce::String (active) + ":" + juce::String (ps.maxBoostDb, 1);
+    juce::String key = juce::String (ps.ratio, 2) + ":" + juce::String ((int) ps.monoHz) + ":" + juce::String (active) + ":" + juce::String (ps.rangeDb, 1);
     for (auto b : ps.bands) key << ":" << juce::String (b, 2);
     // Max EQ and EQ smoothing change the EQ, so the loudness match must follow them too
-    key << ":" << juce::String (pMaxCorr->load(), 1) << ":" << juce::String (pSmoothing->load(), 1);
+    key << ":" << juce::String (pMaxCorr->load(), 1) << ":" << juce::String (pSmoothing->load(), 3);
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (key != lastPrepKey)
     {

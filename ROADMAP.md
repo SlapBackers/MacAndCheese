@@ -38,13 +38,16 @@ Mono bass → Tame → Unclump          →     Match EQ → Character → Clipp
 - **Max boost** knob (0–6 dB) replaces the "Allow boosts" switch in Unclump.
 - **Clip up to 9 dB** (knob and Auto).
 
-### v2.3: Tame
+### v2.3: Tame, and knobs you have to dial back
+**Design rule from now on**: no knob stops at a "correct" amount. Match stays 0–100 %; the rest is in plain units (dB, ratio, octaves) and, pushed hard, must clearly sound wrong, so you have to listen.
+
 Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that stick out above the sound's own smoothed spectrum, only while they ring. The goal is to help you use your ears, not to replace them (chain: Mono bass → Tame → Unclump → Match).
-- **Main window**: a Tame knob (how deep it cuts), the third knob in Fix. The display area gets two tabs: **Tame** (live reduction curve: dips where it cuts) and **Unclump** (band meters).
+- **Main window**: a Tame knob (depth, 0–24 dB; past its neighbours above ~9 dB), the third knob in Fix. The display area gets two tabs: **Tame** (live reduction curve: dips where it cuts) and **Unclump** (band meters).
 - **Δ listen** on Tame and on Unclump: hear only what each removes.
 - **Details**: Tame per band (Bottom / Mud / Body / Bite / Fizz: where it works harder or softer). Sharpness and Hits ↔ Ringing were tried and removed: too subtle to be worth a control.
-- Deepest cut **fixed at 12 dB** (may become a setting later).
 - Adds about 43 ms of latency, always (constant, so Tame can be automated).
+- **Unclump becomes a spectral leveller** (inspired by measuring Lens "Master Smooth" on a real track): slow, both directions, toward the reference's balance. Ratio 1:1 … ∞:1, Range ±0–12 dB.
+- **EQ smoothing in octaves** (1/12 to 2).
 
 ### v2.4: Character
 - **Character stage** (Airwindows), with each stage fed at the right level: **Point** (punch), **PowerSag**, **Channel9** (console colour, drive), **Acceleration2 / Slew** (tame harshness or add grit), **Stonefire** (Air / Fire / Stone tone after the match).
@@ -53,7 +56,6 @@ Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that st
 - **Your own presets** as starting points.
 - **A+B+C average** profile: match the average of your three references, which is more robust than one song.
 - **"Fix with" another reference** (A / B / C).
-- **Unclump speed** (Tight / Loose = attack/release), learned at both speeds.
 - **Vinyl preset**: ToVinyl4 with the limiter off.
 - Load a new reference after reopening a project without re-learning (store a compact version of the learned track).
 
@@ -68,6 +70,8 @@ Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that st
 ## Later / ideas
 - **One spectral engine for Tame and the Match EQ**: a single FFT analysis per frame would detect resonances, apply Tame's cuts and the Match curve at once, and replace the current EQ engine (less code). Costs: Natural EQ mode (10 ms latency) would go, latency fixed around 85 ms, and the knob response would need re-testing. Worth it once Tame is proven.
 - **Reference-driven Tame**: learn how far peaks normally stick out in the reference, region by region, and only cut the excess (resonances are part of an instrument's character, and how much is normal depends on the genre). Tame would keep a "Universal" mode (v2.3 behaviour) for when no reference fits.
+- **Low-frequency relax** for Clip and limiter (as in Kotelnikov): the bass doesn't drive the detectors, so it isn't pushed down.
+- **More Unclump bands** (Lens uses up to 64), if 5 turn out too coarse.
 - Loudness target selector (match the reference, or "loudest sections at −10 LUFS"). Matching stays the default.
 - Streaming loudness preview.
 - Mix health check (hum, clipped source, DC offset, mono compatibility).

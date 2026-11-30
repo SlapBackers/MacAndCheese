@@ -202,7 +202,7 @@ private:
     std::atomic<float>* pLevelMatch = nullptr;
     std::atomic<float>* pUnclump = nullptr;
     std::atomic<float>* pMonoBase = nullptr;
-    std::atomic<float>* pMaxBoost = nullptr;
+    std::atomic<float>* pUnclumpRange = nullptr;
     std::array<std::atomic<float>*, mm::prepBands> pBand {}, pTameBand {};
     std::atomic<float>* pTame = nullptr;
     std::atomic<float>* pDeltaTame = nullptr;

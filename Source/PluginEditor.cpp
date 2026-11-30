@@ -294,13 +294,13 @@ void BandMeter::paint (juce::Graphics& g)
         auto label = cell.removeFromBottom (14);
         g.setColour (colours::panel);
         g.fillRoundedRectangle (cell, 3.0f);
-        // bipolar: boosts above the 0 line (up to Max boost), cuts below it (down to -18 dB)
-        const float cut = db[(size_t) b], up = boost[(size_t) b];
-        auto upZone = cell.removeFromTop (maxBoost > 0.0f ? cell.getHeight() * 0.2f : 0.0f);
+        // bipolar around the middle line: lifts above, cuts below, both scaled to the Range
+        const float cut = db[(size_t) b], up = boost[(size_t) b], scale = juce::jmax (0.1f, range);
+        auto upZone = cell.removeFromTop (cell.getHeight() * 0.5f);
         g.setColour (colours::accent);
-        g.fillRect (upZone.withTrimmedTop (upZone.getHeight() * (1.0f - juce::jlimit (0.0f, 1.0f, up / juce::jmax (0.1f, maxBoost)))));
+        g.fillRect (upZone.withTrimmedTop (upZone.getHeight() * (1.0f - juce::jlimit (0.0f, 1.0f, up / scale))));
         g.setColour (colours::accent2);
-        g.fillRect (cell.withHeight (cell.getHeight() * juce::jlimit (0.0f, 1.0f, cut / 18.0f)));
+        g.fillRect (cell.withHeight (cell.getHeight() * juce::jlimit (0.0f, 1.0f, cut / scale)));
         g.setColour (colours::dim);
         g.drawHorizontalLine ((int) cell.getY(), cell.getX(), cell.getRight()); // 0 dB
         g.setColour (colours::text);
@@ -319,7 +319,7 @@ void TameView::paint (juce::Graphics& g)
     g.setColour (colours::panel);
     g.fillRoundedRectangle (r, 3.0f);
     auto plot = r.reduced (6, 8).withTrimmedBottom (12);
-    const float range = mm::Tame::maxCutDb;
+    const float range = mm::Tame::maxDepthDb;
     auto xFor = [&] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / 20.0f) / std::log (1000.0f); };
     g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     for (float hz : { 100.0f, 1000.0f, 10000.0f })
@@ -447,8 +447,8 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
 
     // 1 FIX THE MIX
     setupKnob (monoBass, "MONO BASS", "monoBase", "Low end mono below this frequency (left = off)");
-    setupKnob (tame, "TAME", "tame", "Cuts resonances: narrow peaks that ring out, only while they ring");
-    setupKnob (unclump, "UNCLUMP", "unclump", "Evens out build-ups (mud, harsh hits) compared with the reference");
+    setupKnob (tame, "TAME", "tame", "How deep resonances are cut (dB), only while they ring. Pushed hard it sounds hollow: back off until it doesn't");
+    setupKnob (unclump, "UNCLUMP", "unclump", "Levels each band toward the reference, up and down (ratio). Pushed hard the mix goes flat: back off until it breathes");
     addChildComponent (tameView);
     addChildComponent (bandMeter);
     for (auto* t : { &tameTab, &unclumpTab })
@@ -511,17 +511,17 @@ MacAndCheeseEditor::MacAndCheeseEditor (MacAndCheeseProcessor& p) : AudioProcess
     addChildComponent (curve);
     setupKnob (midEq, "MID EQ", "midEq", "How much of the matching EQ on the centre");
     setupKnob (sideEq, "SIDE EQ", "sideEq", "How much of the matching EQ on the sides");
-    setupKnob (smoothing, "EQ SMOOTHING", "smoothing", "Detailed curve (0 %) to a broad tilt (100 %)");
+    setupKnob (smoothing, "EQ SMOOTHING", "smoothing", "How wide the matching EQ is smoothed: 1/12 octave (every detail) to 2 octaves (a broad tilt)");
     setupKnob (maxEq, "MAX EQ", "maxCorr", "Largest boost or cut the matching EQ may use");
     sideEq.slider.getProperties().set ("side", true);
     const char* bandIds[] = { "bandBottom", "bandMud", "bandBody", "bandBite", "bandFizz" };
     const char* bandNames[] = { "BOTTOM", "MUD", "BODY", "BITE", "FIZZ" };
     for (int b = 0; b < mm::prepBands; ++b)
-        setupKnob (bands[(size_t) b], bandNames[b], bandIds[b], "50 % = match the reference. More = stronger (up to 2x, -18 dB), less = gentler");
+        setupKnob (bands[(size_t) b], bandNames[b], bandIds[b], "Where Unclump levels harder (up to 2x, never past the reference) or softer (0 % = off in this band)");
     const char* tameIds[] = { "tameBottom", "tameMud", "tameBody", "tameBite", "tameFizz" };
     for (int b = 0; b < mm::prepBands; ++b)
         setupKnob (tameBands[(size_t) b], bandNames[b], tameIds[b], "Where Tame works harder (up to 2x) or softer (0 % = off in this band)");
-    setupBar (maxBoost, "MAX BOOST", "maxBoost", "Unclump cuts only at 0 dB. Above: it may also lift a band that dips below the reference, up to this much");
+    setupBar (unclumpRange, "RANGE", "unclumpRange", "The furthest Unclump may move a band, up or down");
     info.setFont (juce::FontOptions (12.0f));
     info.setColour (juce::Label::textColourId, colours::dim);
     addAndMakeVisible (info);
@@ -548,7 +548,7 @@ MacAndCheeseEditor::~MacAndCheeseEditor()
 void MacAndCheeseEditor::setDetails (bool on)
 {
     details = on;
-    std::vector<juce::Component*> panel { &eqMode, &curve, &info }, unclumpRow { &maxBoost.name, &maxBoost.slider },
+    std::vector<juce::Component*> panel { &eqMode, &curve, &info }, unclumpRow { &unclumpRange.name, &unclumpRange.slider },
                                   tameRow;
     for (auto* k : { &midEq, &sideEq, &smoothing, &maxEq })
         panel.insert (panel.end(), { &k->slider, &k->name, &k->value });
@@ -684,8 +684,8 @@ void MacAndCheeseEditor::resized()
         }
         d.removeFromTop (6);
         auto row = d.removeFromTop (24);
-        maxBoost.name.setBounds (row.withWidth (90));
-        maxBoost.slider.setBounds (row.withTrimmedLeft (90));
+        unclumpRange.name.setBounds (row.withWidth (90));
+        unclumpRange.slider.setBounds (row.withTrimmedLeft (90));
         info.setBounds (d.removeFromBottom (20));
     }
 }
@@ -742,7 +742,7 @@ void MacAndCheeseEditor::timerCallback()
         bandMeter.db[(size_t) b] = proc.bandReduction[(size_t) b].load();
         bandMeter.boost[(size_t) b] = proc.bandBoost[(size_t) b].load();
     }
-    bandMeter.maxBoost = (float) maxBoost.slider.getValue();
+    bandMeter.range = (float) unclumpRange.slider.getValue();
     for (int p = 0; p < mm::Tame::displayPoints; ++p)
         tameView.cut[(size_t) p] = proc.tameReduction[(size_t) p].load();
     if (showTame)

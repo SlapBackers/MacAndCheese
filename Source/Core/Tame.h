@@ -2,8 +2,9 @@
     Mac and Cheese - Tame: soothe-style resonance taming.
 
     Short-time FFT on mid and side (sqrt-Hann windows, 75 % overlap). In every frame each frequency is compared
-    with the spectrum smoothed around it (about 0.6 octave wide); what sticks out is a resonance and is cut by
-    that much, times Tame and the band's weight, never more than maxCutDb, with a fixed attack and release.
+    with the spectrum smoothed around it (about 0.6 octave wide); what sticks out more than 3 dB is a resonance.
+    Depth (dB) is the cut for a resonance 6 dB or more above that; smaller ones are cut proportionally.
+    Depth may go past the neighbours (up to 24 dB, x2 per band): pushed hard it sounds hollow, on purpose.
     The cuts are smoothed across neighbouring frequencies: single-bin notches smear in time and sound watery.
     Latency = FFT size (about 43 ms at 44.1/48 kHz), always: at 0 % the output is the input, delayed. The optional delta output is what was removed.
 */
@@ -17,14 +18,14 @@ namespace mm
 
 struct TameSettings
 {
-    float amount = 0.0f;                                 // 0..1
+    float depthDb = 0.0f;                                // 0..maxDepthDb
     std::array<float, prepBands> bands { 1, 1, 1, 1, 1 }; // weight per band: 1 = normal, 0..2
 };
 
 class Tame
 {
 public:
-    static constexpr float maxCutDb = 12.0f; // fixed for now (could become a setting)
+    static constexpr float maxDepthDb = 24.0f;
     static constexpr float threshold = 3.0f; // dB above the smoothed spectrum before anything counts as a resonance
     static constexpr float widthOct = 7.0f / 12.0f, followMs = 50.0f, attackMs = 19.0f, releaseMs = 162.0f;
     static constexpr int displayPoints = 64; // reduction curve, log-spaced 20 Hz - 20 kHz
@@ -158,12 +159,12 @@ private:
         {
             float target = 0.0f;
             const int b = band[(size_t) k];
-            if (b >= 0 && set.amount > 0.0f && db[(size_t) k] > top - 60.0f)
+            if (b >= 0 && set.depthDb > 0.0f && db[(size_t) k] > top - 60.0f)
             {
                 const int w = juce::jmax (1, (int) ((float) k * halfOct));
                 const int lo = juce::jmax (1, k - w), hi = juce::jmin (bins - 1, k + w);
                 const float env = 10.0f * std::log10 ((float) ((sum[(size_t) hi + 1] - sum[(size_t) lo]) / (hi - lo + 1)) + 1e-20f);
-                target = juce::jlimit (0.0f, maxCutDb, (db[(size_t) k] - env - threshold) * set.amount * set.bands[(size_t) b]);
+                target = set.depthDb * set.bands[(size_t) b] * juce::jlimit (0.0f, 1.0f, (db[(size_t) k] - env - threshold) / 6.0f);
             }
             tgt[(size_t) k] = target;
         }

@@ -4,11 +4,16 @@ Download the plugin from the [Releases page](https://github.com/SlapBackers/MacA
 
 ## v2.3.0 — Tame
 
-- **Tame**: soothe-style resonance taming in 1 Fix the mix (Mono bass → Tame → Unclump). It dips narrow peaks that ring out above the surrounding spectrum, only while they ring, at most 12 dB.
+- **Tame**: soothe-style resonance taming in 1 Fix the mix (Mono bass → Tame → Unclump). It dips narrow peaks that ring out above the surrounding spectrum, only while they ring.
   - Main window: Tame knob, and a display with two tabs: Tame (live cut curve) and Unclump (band meters).
   - Details: Tame per band.
   - Adds about 43 ms of latency, always, so Tame can be automated without glitches. EQ mode can no longer be automated (it changes the latency).
 - **Δ listening** on Tame and on Unclump: hear only what each removes.
+- **Knobs you have to dial back.** No knob stops at a "correct" amount any more, so leaving everything at max no longer just works: you have to listen.
+  - **Tame** is a depth in dB (0–24): past ~9 dB it cuts resonances below their neighbours and the sound goes hollow.
+  - **Unclump** is now a slow spectral leveller, both directions, set as a ratio (1:1 off … ∞:1). Its Δ no longer sounds gated. **Max boost** becomes **Range** (±0–12 dB).
+  - **EQ smoothing** is in octaves (1/12 to 2).
+  - Projects saved with v2.2 reload Unclump, Tame and EQ smoothing at different settings: check them.
 - New page: [the mastering philosophy behind Mac and Cheese](docs/PHILOSOPHY.md).
 - Code: one shared FFT helper instead of two copies.
 

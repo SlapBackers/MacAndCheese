@@ -94,8 +94,8 @@ std::vector<float> convolveSame (const std::vector<float>& x, const std::vector<
 // RMS of the loudest pieces (Matchering's loudness measure) of a mono signal, with a known piece layout.
 double loudestPiecesRms (const std::vector<float>& signal, int pieceSize, int divisions);
 
-// LOWESS fraction for a smoothing amount 0..1 (0 = Matchering's 0.0375, 1 = very broad).
-double lowessFracForSmoothing (double amount01);
+// LOWESS fraction for a smoothing width in octaves (Matchering's 0.0375 = about 0.37 octave).
+double lowessFracForOctaves (double octaves, const Config& cfg);
 
 // Exposed for tests.
 std::vector<double> lowess (const std::vector<double>& x, const std::vector<double>& y, double frac, double delta);

@@ -688,10 +688,11 @@ juce::AudioBuffer<float> toStereoAtRate (const juce::AudioBuffer<float>& in, dou
     return out;
 }
 
-double lowessFracForSmoothing (double amount01)
+double lowessFracForOctaves (double octaves, const Config& cfg)
 {
-    const double a = std::clamp (amount01, 0.0, 1.0);
-    return 0.0375 * std::pow (0.3 / 0.0375, a); // 0.0375 (Matchering) .. 0.3 (broad tilt)
+    // the curve is smoothed on a log grid from 4 / fftSize of Nyquist up to Nyquist
+    const double span = std::log2 ((double) cfg.fftSize / 4.0);
+    return std::clamp (octaves / span, 0.002, 1.0);
 }
 
 } // namespace mm

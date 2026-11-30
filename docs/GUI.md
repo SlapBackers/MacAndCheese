@@ -18,9 +18,9 @@ Plain names for now; fun names come back later as hover explanations.
 | ID | Name | Range | Default | Section |
 |---|---|---|---|---|
 | `profile` | Reference | A / B / C | A | top row (slot cards) |
-| `unclump` | Unclump | 0–100 % | 0 % | 1 Fix the mix |
+| `unclump` | Unclump (levelling ratio) | 1:1 (off) – ∞:1 | off | 1 Fix the mix |
 | `monoBase` | Mono bass | Off, 20–300 Hz | Off | 1 Fix the mix |
-| `tame` | Tame | 0–100 % | 0 % | 1 Fix the mix |
+| `tame` | Tame (depth) | 0–24 dB | 0 dB | 1 Fix the mix |
 | `deltaTame`, `deltaUnclump` | Δ (listen to what is removed) | on / off (not automatable) | off | 1 Fix the mix, next to each tab |
 | `tameBottom` … `tameFizz` | Tame per band | 0–100 % (50 % = normal) | 50 % | Details (Tame tab) |
 | `match` | Match | 0–100 % | 100 % | 2 Match (hero knob) |
@@ -32,10 +32,10 @@ Plain names for now; fun names come back later as hover explanations.
 | `levelMatch` | Level match | on / off (not automatable) | off | header |
 | `eqMode` | EQ mode | Linear / Natural (not automatable) | Linear | Details |
 | `midEq`, `sideEq` | Mid EQ, Side EQ | 0–100 % | 100 % | Details |
-| `smoothing` | EQ smoothing | 0–100 % | 0 % | Details |
+| `smoothing` | EQ smoothing | 1/12–2 octaves | 0.37 oct | Details |
 | `maxCorr` | Max EQ | 3–24 dB | 12 dB | Details |
-| `bandBottom` … `bandFizz` | Unclump per band | 0–100 % (50 % = match) | 50 % | Details |
-| `maxBoost` | Max boost (Unclump) | 0–6 dB (0 = cut only) | 0 dB | Details |
+| `bandBottom` … `bandFizz` | Unclump per band | 0–100 % (50 % = normal) | 50 % | Details |
+| `unclumpRange` | Unclump range | ±0–12 dB | ±6 dB | Details |
 
 Auto switches: switching one off leaves its knob at the value Auto was using. "Auto all" switches all three on.
 

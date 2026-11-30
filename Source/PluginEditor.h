@@ -80,16 +80,16 @@ namespace ui
         void paint (juce::Graphics&) override;
     };
 
-    // PREP: reduction per band (0-9 dB)
+    // Unclump: movement per band, +-range
     class BandMeter : public juce::Component
     {
     public:
-        std::array<float, mm::prepBands> db {}, boost {}; // cut (0-18 dB, down), boost (0-maxBoost dB, up)
-        float maxBoost = 0; // 0 = cut only, no boost zone
+        std::array<float, mm::prepBands> db {}, boost {}; // cut (down) and boost (up), both scaled to range
+        float range = 6;
         void paint (juce::Graphics&) override;
     };
 
-    // Tame: live cut per frequency (dips going down, 0-12 dB)
+    // Tame: live cut per frequency (dips going down, 0-24 dB)
     class TameView : public juce::Component
     {
     public:
@@ -166,14 +166,14 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
     Knob midEq, sideEq, smoothing, maxEq;
     std::array<Knob, mm::prepBands> bands, tameBands; // per band: Unclump or Tame, following the Fix display
-    // a horizontal bar with its name on the left (Max boost)
+    // a horizontal bar with its name on the left (Unclump range)
     struct Bar
     {
         juce::Label name;
         juce::Slider slider { juce::Slider::LinearBar, juce::Slider::TextBoxRight };
         std::unique_ptr<Attachment> att;
     };
-    Bar maxBoost;
+    Bar unclumpRange;
     void setupBar (Bar&, const juce::String& name, const char* paramId, const juce::String& tip);
     juce::Label info;
 
