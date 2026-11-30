@@ -51,7 +51,7 @@ The plugin follows the signal in three steps:
 - **Level match**: hear the result at your track's own loudness, the fair comparison (louder always sounds better).
 - **Details**: EQ curve, Linear / Natural EQ, Mid / Side EQ, EQ smoothing, Max EQ, Tame and Unclump per band, Unclump range.
 
-How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**. Why it works this way: **[the mastering philosophy](docs/PHILOSOPHY.md)**.
+How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**.
 
 Re-learn after big mix changes. References and the learned match are saved with your project; loading a *new* reference after reopening needs a new Learn.
 

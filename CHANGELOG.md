@@ -14,7 +14,6 @@ Download the plugin from the [Releases page](https://github.com/SlapBackers/MacA
   - **Unclump** is now a slow spectral leveller, both directions, set as a ratio (1:1 off … ∞:1). Its Δ no longer sounds gated. **Max boost** becomes **Range** (±0–12 dB).
   - **EQ smoothing** is in octaves (1/12 to 2).
   - Projects saved with v2.2 reload Unclump, Tame and EQ smoothing at different settings: check them.
-- New page: [the mastering philosophy behind Mac and Cheese](docs/PHILOSOPHY.md).
 - Code: one shared FFT helper instead of two copies.
 
 ## v2.2.3 — Windows and Linux
