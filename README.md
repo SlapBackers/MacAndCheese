@@ -68,7 +68,7 @@ A real-time C++ port of Matchering's processing:
 | — | Unclump: 5-band dynamic match against the reference |
 | — | Clipper before the limiter: [ClipOnly2](https://github.com/airwindows/airwindows) by Airwindows |
 
-Latency is reported to the host: about 95 ms at 48 kHz in Linear mode, about 10 ms in Natural mode.
+Latency is reported to the host: about 140 ms at 48 kHz in Linear mode, about 55 ms in Natural mode (Tame's 43 ms included, always, so Tame can be automated).
 
 ## Build from source
 

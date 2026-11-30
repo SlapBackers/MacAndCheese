@@ -613,7 +613,7 @@ int main (int argc, char* argv[])
     proc->selectSlot (1);
     pump (400);
     nat = measure ("profile B, natural EQ");
-    check (latency < 1000 && std::abs (nat.first - b.first) < 1.0, "Natural EQ: low latency, same loudness");
+    check (latency < mm::Tame::fftSizeFor (rate) + 1000 && std::abs (nat.first - b.first) < 1.0, "Natural EQ: low latency, same loudness");
 
     proc->apvts.getParameter ("match")->setValueNotifyingHost (0.0f);
     pump (400);
@@ -633,12 +633,12 @@ int main (int argc, char* argv[])
     pump (300);
     snapshot (*editor, outDir.getChildFile ("4-advanced.png"));
 
-    // Tame on: adds its latency, the Tame tab shows its curve and its Details row; off again: latency back
+    // Tame on: the latency stays the same (it is always counted), the Tame tab shows its curve
     {
         const int before = proc->getLatencySamples();
         proc->apvts.getParameter ("tame")->setValueNotifyingHost (0.7f);
         pump (300);
-        check (proc->getLatencySamples() - before == mm::Tame::fftSizeFor (rate), "Tame on: its latency is reported to the host");
+        check (proc->getLatencySamples() == before, "Tame on: latency unchanged (safe to automate)");
         for (auto* layer : editor->getChildren())
             for (auto* c : layer->getChildren())
                 if (auto* btn = dynamic_cast<juce::TextButton*> (c); btn != nullptr && btn->getButtonText() == "TAME")
@@ -648,7 +648,6 @@ int main (int argc, char* argv[])
         snapshot (*editor, outDir.getChildFile ("5-tame.png"));
         proc->apvts.getParameter ("tame")->setValueNotifyingHost (0.0f);
         pump (300);
-        check (proc->getLatencySamples() == before, "Tame off: no extra latency");
     }
 
     // PREP on: the master is re-matched on the prepped track, loudness and ceiling still hold

@@ -44,7 +44,7 @@ Soothe-style resonance taming in **1 Fix the mix**: it cuts narrow peaks that st
 - **Δ listen** on Tame and on Unclump: hear only what each removes.
 - **Details**: Tame per band (Bottom / Mud / Body / Bite / Fizz: where it works harder or softer). Sharpness and Hits ↔ Ringing were tried and removed: too subtle to be worth a control.
 - Deepest cut **fixed at 12 dB** (may become a setting later).
-- Adds about 20–40 ms of latency.
+- Adds about 43 ms of latency, always (constant, so Tame can be automated).
 
 ### v2.4: Character
 - **Character stage** (Airwindows), with each stage fed at the right level: **Point** (punch), **PowerSag**, **Channel9** (console colour, drive), **Acceleration2 / Slew** (tame harshness or add grit), **Stonefire** (Air / Fire / Stone tone after the match).

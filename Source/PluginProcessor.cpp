@@ -95,7 +95,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
     l.add (std::make_unique<F> (juce::ParameterID { "sideEq", 1 }, "Side EQ", percent, 100.0f, pct));
     l.add (std::make_unique<F> (juce::ParameterID { "smoothing", 1 }, "EQ Smoothing", percent, 0.0f, pct));
     l.add (std::make_unique<F> (juce::ParameterID { "maxCorr", 1 }, "Max EQ", juce::NormalisableRange<float> (3.0f, 24.0f, 0.1f), 12.0f, db));
-    l.add (std::make_unique<Ch> (juce::ParameterID { "eqMode", 1 }, "EQ Mode", juce::StringArray { "Linear", "Natural" }, 0));
+    l.add (std::make_unique<Ch> (juce::ParameterID { "eqMode", 1 }, "EQ Mode", juce::StringArray { "Linear", "Natural" }, 0,
+                                 juce::AudioParameterChoiceAttributes().withAutomatable (false))); // changes the latency: never mid-song
     // loudness: clipper -> gain -> limiter, each automatic or manual
     l.add (std::make_unique<B> (juce::ParameterID { "clipAuto", 1 }, "Clip Auto", true));
     l.add (std::make_unique<F> (juce::ParameterID { "clip", 1 }, "Clip", juce::NormalisableRange<float> (0.0f, clipRangeDb, 0.1f), 0.0f, db));
@@ -132,7 +133,6 @@ void MacAndCheeseProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     clipper.prepare (sampleRate);
     prep.prepare (sampleRate, maxBlock);
     tame.prepare (sampleRate);
-    tameWasOn = false;
     deltaBuf.setSize (4, maxBlock);
     applyPrepStats();
     clipThresholdDb.reset (sampleRate, 0.05);
@@ -156,7 +156,7 @@ void MacAndCheeseProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 void MacAndCheeseProcessor::updateLatency()
 {
     const bool natural = pEqMode->load() > 0.5f;
-    setLatencySamples ((tameOn.load() ? tame.getLatencySamples() : 0) + (natural ? 0 : firSize / 2) + convBlock
+    setLatencySamples (tame.getLatencySamples() /* always: Tame never changes the latency */ + (natural ? 0 : firSize / 2) + convBlock
                        + clipper.getLatencySamples() + limiter.getLatencySamples());
 }
 
@@ -241,10 +241,6 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     const auto prepSet = prepSettings();
     const auto tameSet = tameSettings();
-    const bool tameRun = tameOn.load();
-    if (tameRun && ! tameWasOn)
-        tame.reset();
-    tameWasOn = tameRun;
     const bool deltaT = pDeltaTame->load() > 0.5f, deltaU = pDeltaUnclump->load() > 0.5f;
     float peakL = 0.0f, peakR = 0.0f;
     for (int off = 0; off < total; off += maxBlock)
@@ -266,8 +262,7 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         float* dt[2] = { deltaBuf.getWritePointer (0), deltaBuf.getWritePointer (1) };
         float* du[2] = { deltaBuf.getWritePointer (2), deltaBuf.getWritePointer (3) };
         prep.monoBass (s, n, prepSet.monoHz);
-        if (tameRun)
-            tame.process (m, s, n, tameSet, deltaT ? dt[0] : nullptr, deltaT ? dt[1] : nullptr);
+        tame.process (m, s, n, tameSet, deltaT ? dt[0] : nullptr, deltaT ? dt[1] : nullptr);
         prep.process (m, s, n, prepSet, deltaU ? du[0] : nullptr, deltaU ? du[1] : nullptr);
         midConv.process (m, n);
         sideConv.process (s, n);
@@ -302,8 +297,8 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 r[i] *= fg;
             if (delta) // Δ: only what Tame and/or Unclump remove (the rest of the chain keeps running, unheard)
             {
-                const float dm = (deltaT && tameRun ? dt[0][i] : 0.0f) + (deltaU ? du[0][i] : 0.0f);
-                const float ds = (deltaT && tameRun ? dt[1][i] : 0.0f) + (deltaU ? du[1][i] : 0.0f);
+                const float dm = (deltaT ? dt[0][i] : 0.0f) + (deltaU ? du[0][i] : 0.0f);
+                const float ds = (deltaT ? dt[1][i] : 0.0f) + (deltaU ? du[1][i] : 0.0f);
                 l[i] = dm + ds;
                 if (r != nullptr)
                     r[i] = dm - ds;
@@ -759,11 +754,9 @@ void MacAndCheeseProcessor::timerCallback()
     }
 
     const int mode = pEqMode->load() > 0.5f ? 1 : 0;
-    const bool tameNow = pTame->load() > 0.0f; // Tame adds latency only while it is on
-    if (mode != latencyMode || tameNow != tameOn.load())
+    if (mode != latencyMode)
     {
         latencyMode = mode;
-        tameOn.store (tameNow);
         updateLatency();
     }
 

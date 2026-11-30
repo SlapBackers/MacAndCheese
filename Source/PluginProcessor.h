@@ -123,8 +123,6 @@ private:
     mm::PrepSettings prepSettings() const;
     mm::Tame tame;                            // audio thread
     mm::TameSettings tameSettings() const;
-    std::atomic<bool> tameOn { false };       // set by the timer (latency changes), read by the audio thread
-    bool tameWasOn = false;                   // audio thread
     juce::AudioBuffer<float> deltaBuf;        // Δ listening: Tame mid/side, Unclump mid/side
     void applyPrepStats();                    // message thread
     juce::String lastPrepKey;

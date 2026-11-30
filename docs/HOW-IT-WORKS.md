@@ -29,13 +29,13 @@ References are analysed the moment you drop them in, from the whole file.
 **Tame** (resonances, soothe-style). Some notes ring out: a whistling guitar, a harsh vocal at 3 kHz, a boomy room note. Tame finds them and dips just those frequencies, only while they ring.
 
 1. Every ~11 ms, Mid and Side are analysed with a 2048-point FFT (sqrt-Hann windows, 75 % overlap; 4096 at 88.2/96 kHz).
-2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood (about 0.6 octave around it). Anything more than 4 dB above it is a resonance.
-3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with a fixed attack (about 20 ms) and release (about 160 ms).
+2. Each frequency's level is followed over a few frames (one frame of noise has random spikes), then compared with the *average power* of its neighbourhood (about 0.6 octave around it). Anything more than 3 dB above it is a resonance.
+3. The cut is how far it sticks out, times **Tame** (0–100 %) and the band's weight, at most 12 dB, with a fixed attack (about 20 ms) and release (about 160 ms). The cut is smoothed across neighbouring frequencies, so it never digs a single razor-thin notch (those smear in time and sound watery).
 
 - **Tame** (main window): how deep it cuts. At 100 %, a resonance is pulled down to its neighbours.
 - **Per band** (Details): where Tame works harder (up to 2×) or softer (0 % = off in that band). 50 % = normal.
 - **Δ**: hear only what Tame removes. It should sound like ringing, not music.
-- Adds about 43 ms of latency, only while Tame is above 0 %.
+- Adds about 43 ms of latency, always (even at 0 %), so automating Tame never makes the DAW re-align tracks mid-song.
 - Unlike Unclump and Match, Tame doesn't use the reference yet (see the [roadmap](../ROADMAP.md)), and the match is computed without it.
 
 **Unclump** (dynamic match, the part Matchering doesn't have). A static EQ can't fix mud that only blooms in the chorus, or cymbals that only bite on some hits. Unclump works on how each band *moves*:
@@ -68,7 +68,7 @@ Mac and Cheese turns the curve into an FIR filter and runs it live (partitioned 
   - **Mid EQ / Side EQ**: how much of the curve applies to each.
   - **EQ smoothing**: from a detailed curve to a broad tilt.
   - **Max EQ**: the largest boost or cut allowed (the loudness is re-matched with the capped curve).
-  - **Linear phase** (exact, about 95 ms latency) or **Natural** (minimum phase, no pre-echo, about 10 ms).
+  - **Linear phase** (exact, about 95 ms latency) or **Natural** (minimum phase, no pre-echo, about 10 ms), plus Tame's 43 ms in both. Not automatable: it changes the latency.
 
 ## 3 Loudness
 

@@ -4,7 +4,8 @@
     Short-time FFT on mid and side (sqrt-Hann windows, 75 % overlap). In every frame each frequency is compared
     with the spectrum smoothed around it (about 0.6 octave wide); what sticks out is a resonance and is cut by
     that much, times Tame and the band's weight, never more than maxCutDb, with a fixed attack and release.
-    Latency = FFT size (about 43 ms at 44.1/48 kHz). The optional delta output is what was removed.
+    The cuts are smoothed across neighbouring frequencies: single-bin notches smear in time and sound watery.
+    Latency = FFT size (about 43 ms at 44.1/48 kHz), always: at 0 % the output is the input, delayed. The optional delta output is what was removed.
 */
 #pragma once
 
@@ -24,8 +25,8 @@ class Tame
 {
 public:
     static constexpr float maxCutDb = 12.0f; // fixed for now (could become a setting)
-    static constexpr float threshold = 4.0f; // dB above the smoothed spectrum before anything counts as a resonance
-    static constexpr float widthOct = 7.0f / 12.0f, followMs = 76.0f, attackMs = 19.0f, releaseMs = 162.0f;
+    static constexpr float threshold = 3.0f; // dB above the smoothed spectrum before anything counts as a resonance
+    static constexpr float widthOct = 7.0f / 12.0f, followMs = 50.0f, attackMs = 19.0f, releaseMs = 162.0f;
     static constexpr int displayPoints = 64; // reduction curve, log-spaced 20 Hz - 20 kHz
     using Curve = std::array<float, displayPoints>;
 
@@ -51,6 +52,7 @@ public:
         }
         work.assign ((size_t) n * 2, 0.0f);
         db.assign ((size_t) bins, 0.0f);
+        tgt.assign ((size_t) bins, 0.0f);
         sum.assign ((size_t) bins + 1, 0.0);
         band.assign ((size_t) bins, -1);
         for (int k = 0; k < bins; ++k)
@@ -151,6 +153,7 @@ private:
         const float halfOct = std::pow (2.0f, widthOct * 0.5f) - 1.0f;
         const float att = 1.0f - std::exp (-frameMs / attackMs);
         const float rel = 1.0f - std::exp (-frameMs / releaseMs);
+        tgt[0] = 0.0f;
         for (int k = 1; k < bins; ++k)
         {
             float target = 0.0f;
@@ -162,6 +165,26 @@ private:
                 const float env = 10.0f * std::log10 ((float) ((sum[(size_t) hi + 1] - sum[(size_t) lo]) / (hi - lo + 1)) + 1e-20f);
                 target = juce::jlimit (0.0f, maxCutDb, (db[(size_t) k] - env - threshold) * set.amount * set.bands[(size_t) b]);
             }
+            tgt[(size_t) k] = target;
+        }
+        // 1-2-1 across bins, twice, into db (no longer needed): gives every cut sloped sides, no isolated notch
+        db[0] = tgt[0];
+        db[(size_t) bins - 1] = tgt[(size_t) bins - 1];
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const auto& src = pass == 0 ? tgt : db;
+            float prev = src[0];
+            for (int k = 1; k < bins - 1; ++k)
+            {
+                const float here = src[(size_t) k];
+                db[(size_t) k] = 0.25f * (prev + 2.0f * here + src[(size_t) k + 1]);
+                prev = here;
+            }
+        }
+        for (int k = 1; k < bins; ++k)
+        {
+            // the sides widen the cut, never make it shallower
+            const float target = k < bins - 1 ? juce::jmax (tgt[(size_t) k], db[(size_t) k]) : tgt[(size_t) k];
             auto& cut = st.cut[(size_t) k];
             cut += (target > cut ? att : rel) * (target - cut);
             const float g = juce::Decibels::decibelsToGain (-cut);
@@ -187,7 +210,7 @@ private:
     double sr = 44100.0;
     int n = 2048, hop = 512, bins = 1025, fill = 0;
     std::unique_ptr<juce::dsp::FFT> fft;
-    std::vector<float> win, winOut, work, db;
+    std::vector<float> win, winOut, work, db, tgt;
     std::vector<double> sum;
     std::vector<int> band;
     std::array<int, displayPoints> pointLo {}, pointHi {};

@@ -30,7 +30,7 @@ Plain names for now; fun names come back later as hover explanations.
 | `limiter` | Limiter on | on / off | on | 3 Loudness |
 | `truePeak` | True peak | on / off | on | 3 Loudness |
 | `levelMatch` | Level match | on / off (not automatable) | off | header |
-| `eqMode` | EQ mode | Linear / Natural | Linear | Details |
+| `eqMode` | EQ mode | Linear / Natural (not automatable) | Linear | Details |
 | `midEq`, `sideEq` | Mid EQ, Side EQ | 0–100 % | 100 % | Details |
 | `smoothing` | EQ smoothing | 0–100 % | 0 % | Details |
 | `maxCorr` | Max EQ | 3–24 dB | 12 dB | Details |
