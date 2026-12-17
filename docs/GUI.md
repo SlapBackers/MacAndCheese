@@ -35,7 +35,8 @@ Plain names for now; fun names come back later as hover explanations.
 | `smoothing` | EQ smoothing | 1/12–2 octaves | 0.37 oct | Details |
 | `maxCorr` | Max EQ | 3–24 dB | 12 dB | Details |
 | `bandBottom` … `bandFizz` | Unclump per band | 0–100 % (50 % = normal) | 50 % | Details |
-| `unclumpRange` | Unclump range | ±0–12 dB | ±6 dB | Details |
+| `unclumpSlope` | Unclump slope (target tilt) | 3–6 dB/oct | 4.5 dB/oct | Details |
+| `unclumpBoost`, `unclumpCut` | Unclump max boost / max cut | 0–12 dB each (0 = never) | 6 dB | Details |
 
 Auto switches: switching one off leaves its knob at the value Auto was using. "Auto all" switches all three on.
 

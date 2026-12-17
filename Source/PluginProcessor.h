@@ -96,7 +96,6 @@ private:
         std::shared_ptr<mm::ReferenceProfile> ref;
         std::shared_ptr<mm::MatchResult> result;
         juce::String name;
-        mm::BandStats bands; // PREP statistics of this reference
     };
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -118,13 +117,11 @@ private:
     std::array<Slot, numSlots> slots;
     std::array<std::atomic<bool>, numSlots> slotBusy {};
     std::shared_ptr<mm::TargetProfile> track;
-    mm::BandStats trackBands;                 // PREP statistics of the learned track (guarded by dataLock)
     mm::Prep prep;                            // audio thread
     mm::PrepSettings prepSettings() const;
     mm::Tame tame;                            // audio thread
     mm::TameSettings tameSettings() const;
     juce::AudioBuffer<float> deltaBuf;        // Δ listening: Tame mid/side, Unclump mid/side
-    void applyPrepStats();                    // message thread
     juce::String lastPrepKey;
     double prepChangedAt = 0.0;
     bool restoredFromProject = false; // guarded by dataLock
@@ -202,7 +199,9 @@ private:
     std::atomic<float>* pLevelMatch = nullptr;
     std::atomic<float>* pUnclump = nullptr;
     std::atomic<float>* pMonoBase = nullptr;
-    std::atomic<float>* pUnclumpRange = nullptr;
+    std::atomic<float>* pUnclumpSlope = nullptr;
+    std::atomic<float>* pUnclumpBoost = nullptr;
+    std::atomic<float>* pUnclumpCut = nullptr;
     std::array<std::atomic<float>*, mm::prepBands> pBand {}, pTameBand {};
     std::atomic<float>* pTame = nullptr;
     std::atomic<float>* pDeltaTame = nullptr;

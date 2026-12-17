@@ -1,15 +1,17 @@
 /*
     Mac and Cheese - PREP: fix the mix before it is matched.
 
-    Unclump ("dynamic match"): mid and side are split into 5 bands (Linkwitz-Riley, phase-compensated so the
-    bands sum flat). Each band's level is followed *relative to the rest of the mix* (everything but that band),
-    so song dynamics are left alone and a swelling band isn't hidden by the mix swelling with it.
-    Learning stores where that relative level usually sits in the reference (its median). Live, each band is
-    levelled toward it, both ways, slowly (a spectral leveller): ratio 1:1 = off, 4:1 = three quarters of the way,
-    inf:1 = glued to the reference's level. Range caps how far a band may move (up or down).
+    Unclump (a slow spectral leveller): mid and side are split into 5 bands (Linkwitz-Riley, phase-compensated so
+    the bands sum flat). Each band's level is followed *relative to the rest of its channel* (everything but that
+    band), so song dynamics are left alone and a swelling band isn't hidden by the mix swelling with it.
+    The target is a standard tilt, not a reference: where each band would sit if the spectrum fell by Slope dB per
+    octave (3 = pink noise, 4.5 = a typical modern master), rounded off below 40 Hz and above 12 kHz.
+    Live, each band is levelled toward it, slowly: ratio 1:1 = off, 4:1 = three quarters of the way, inf:1 = glued
+    to the target. Max boost / Max cut cap how far a band may be lifted / pulled down (0 = never).
+    The side's lowest band is left alone (bass belongs in the middle: see Mono bass), and so is a (nearly) silent channel.
 
     Mono bass: side high-pass (24 dB/oct) = mono low end below the chosen frequency (monoBass(), first in the chain).
-    The same class runs live and offline (to analyse, and to match the master on the prepped track).
+    The same class runs live and offline (to match the master on the prepped track).
 */
 #pragma once
 
@@ -20,23 +22,16 @@
 namespace mm
 {
 
-constexpr int prepBands = 5, prepPoints = 5;
+constexpr int prepBands = 5;
 constexpr std::array<float, prepBands - 1> prepCrossovers { 120.0f, 500.0f, 2500.0f, 5000.0f };
-constexpr std::array<float, prepPoints> prepPercentiles { 0.5f, 0.75f, 0.9f, 0.95f, 0.99f };
-
-// band level relative to the mix (dB) at prepPercentiles, for [mid/side][band]
-struct BandStats
-{
-    std::array<std::array<std::array<float, prepPoints>, prepBands>, 2> q {};
-    bool valid = false;
-};
 
 struct PrepSettings
 {
     static constexpr float infRatio = 20.0f;  // the top of the ratio knob means inf:1
     float ratio = 1.0f;                       // Unclump, 1 = off
     std::array<float, prepBands> bands { 1, 1, 1, 1, 1 }; // weight per band, 1 = normal, 0..2
-    float rangeDb = 6.0f;                     // furthest a band may move, up or down
+    float slopeDb = 4.5f;                     // target tilt, dB per octave (3 = pink noise)
+    float boostDb = 6.0f, cutDb = 6.0f;       // furthest a band may be lifted / pulled down
     float monoHz = 0.0f;                      // < 20 = off
     float slope() const noexcept { return ratio >= infRatio ? 1.0f : 1.0f - 1.0f / juce::jmax (1.0f, ratio); }
     bool active() const noexcept { return ratio > 1.0f || monoHz >= 20.0f; }
@@ -62,20 +57,49 @@ public:
         mix.reset (rate, 0.02);
         mix.setCurrentAndTargetValue (0.0f);
         env = {};
-        mixEnv = 0.0f;
+        mixEnv = {};
+        targetSlope = -1.0f; // recomputed on the first block
         gainTarget = {};
         gainLin.fill ({ 1, 1, 1, 1, 1 });
         reduction = {};
         boost = {};
     }
 
-    // the reference's usual band levels: where each band is levelled toward (track stats: only needed to be valid)
-    void setStats (const BandStats& track, const BandStats& ref)
+    // where each band sits, relative to the rest of its channel, if the spectrum falls by slopeDb per octave:
+    // power per Hz ~ f^(-slope/3.01), 2nd-order roll-offs at 40 Hz and 12 kHz, seen through the real
+    // Linkwitz-Riley band shapes (they overlap at the crossovers, so a brick-wall split would read every band too loud)
+    static std::array<std::array<float, prepBands>, 2> slopeTargets (float slopeDb, double rate)
     {
-        has = track.valid && ref.valid;
-        for (int c = 0; c < 2; ++c)
+        constexpr int steps = 600;
+        const double top = juce::jmin (20000.0, 0.5 * rate), k = slopeDb / (10.0 * std::log10 (2.0));
+        std::array<double, prepBands> p {};
+        double total[2] = { 0, 0 };
+        for (int i = 0; i < steps; ++i)
+        {
+            const double f = 20.0 * std::pow (top / 20.0, (i + 0.5) / steps); // log steps: df ~ f
+            const double hp = std::pow (f / 40.0, 4.0), lp = std::pow (f / 12000.0, 4.0);
+            const double w = std::pow (f, 1.0 - k) * hp / (1.0 + hp) / (1.0 + lp);
+            double pass = 1.0; // what is left above the crossovers so far (power)
             for (int b = 0; b < prepBands; ++b)
-                centre[(size_t) c][(size_t) b] = ref.q[(size_t) c][(size_t) b][0];
+            {
+                double lo = 1.0, hi = 0.0;
+                if (b < prepBands - 1)
+                {
+                    const double r = std::pow (f / prepCrossovers[(size_t) b], 4.0);
+                    lo = 1.0 / ((1.0 + r) * (1.0 + r)); // LR4 low-pass, power
+                    hi = r * r * lo;                    // LR4 high-pass, power
+                }
+                p[(size_t) b] += w * pass * lo;
+                if (b == 0) total[1] += w * hi;         // side: everything above the lowest band
+                pass *= hi;
+            }
+            total[0] += w;                              // the bands sum flat (all-pass)
+        }
+        std::array<std::array<float, prepBands>, 2> t {};
+        for (int c = 0; c < 2; ++c)
+            for (int b = c; b < prepBands; ++b)
+                t[(size_t) c][(size_t) b] = (float) (10.0 * std::log10 (p[(size_t) b] / (total[c] - p[(size_t) b])));
+        return t;
     }
 
     // Mono bass, in place on the side channel (first in the chain)
@@ -98,33 +122,43 @@ public:
                 if (d != nullptr) std::fill (d, d + n, 0.0f);
             return;
         }
-        std::array<std::array<float, 2>, prepBands> coef; // attack, release per band (same as analyse())
+        std::array<float, prepBands> coef;
         for (int b = 0; b < prepBands; ++b)
-            coef[(size_t) b] = { tc (attackMs[(size_t) b]), tc (releaseMs[(size_t) b]) };
-        const float mixA = tc (50.0f), mixR = tc (400.0f);
+            coef[(size_t) b] = tc (averageMs[(size_t) b]);
+        const float mixC = tc (mixMs);
         const float slope = set.slope();
+        if (std::abs (set.slopeDb - targetSlope) > 1e-4f)
+        {
+            targetSlope = set.slopeDb;
+            centre = slopeTargets (targetSlope, sr);
+        }
 
         for (int i = 0; i < n; ++i)
         {
             float bands[2][prepBands];
             const float in[2] = { m[i], s[i] };
-            const float p = in[0] * in[0] + in[1] * in[1];
-            mixEnv += (p > mixEnv ? mixA : mixR) * (p - mixEnv);
             for (int c = 0; c < 2; ++c)
+            {
                 splitSample (c, in[c], bands[c]);
+                float x = 0.0f; // the channel as levelled: all its bands (side: without the lowest)
+                for (int b = c; b < prepBands; ++b) x += bands[c][b];
+                mixEnv[(size_t) c] += mixC * (x * x - mixEnv[(size_t) c]);
+            }
 
             if (++ctl >= 16) // control rate: detectors -> target gains
             {
                 ctl = 0;
+                // a (nearly) silent channel is left alone: side 40 dB under the mid (mono), anything under -80 dB
+                const bool live[2] = { mixEnv[0] > 1e-8f, mixEnv[1] > 1e-8f && mixEnv[1] > 1e-4f * mixEnv[0] };
                 for (int c = 0; c < 2; ++c)
                     for (int b = 0; b < prepBands; ++b)
                     {
                         float g = 0.0f;
-                        if (has && slope > 0.0f)
+                        if (slope > 0.0f && live[c] && (c == 0 || b > 0))
                         {
-                            const float rel = relDb (env[(size_t) c][(size_t) b], mixEnv);
-                            const float s = juce::jmin (1.0f, slope * set.bands[(size_t) b]); // never past the reference
-                            g = juce::jlimit (-set.rangeDb, set.rangeDb, (centre[(size_t) c][(size_t) b] - rel) * s);
+                            const float rel = relDb (env[(size_t) c][(size_t) b], mixEnv[(size_t) c]);
+                            const float k = juce::jmin (1.0f, slope * set.bands[(size_t) b]); // never past the target
+                            g = juce::jlimit (-set.cutDb, set.boostDb, (centre[(size_t) c][(size_t) b] - rel) * k);
                         }
                         gainTarget[(size_t) c][(size_t) b] = juce::Decibels::decibelsToGain (g);
                         reduction[(size_t) b] = juce::jmax (reduction[(size_t) b], -g);
@@ -137,7 +171,7 @@ public:
                 {
                     const float v = bands[c][b];
                     auto& e = env[(size_t) c][(size_t) b];
-                    e += (v * v > e ? coef[(size_t) b][0] : coef[(size_t) b][1]) * (v * v - e);
+                    e += coef[(size_t) b] * (v * v - e);
                     auto& gl = gainLin[(size_t) c][(size_t) b];
                     gl += 0.01f * (gainTarget[(size_t) c][(size_t) b] - gl); // de-zipper
                     out[c] += v * gl;
@@ -155,60 +189,11 @@ public:
     std::array<float, prepBands> popReduction() noexcept { auto r = reduction; reduction = {}; return r; }
     std::array<float, prepBands> popBoost() noexcept { auto r = boost; boost = {}; return r; }
 
-    // offline: band-level statistics of a mid/side signal (same detectors as live)
-    static BandStats analyse (const std::vector<float>& mid, const std::vector<float>& side, double rate)
-    {
-        Prep p;
-        p.prepare (rate, 512);
-        const int hop = juce::jmax (1, (int) (rate * 0.01));
-        std::vector<float> mixDb;
-        std::array<std::array<std::vector<float>, prepBands>, 2> rel;
-        for (size_t i = 0; i < mid.size(); ++i)
-        {
-            float bands[2][prepBands];
-            const float in[2] = { mid[i], i < side.size() ? side[i] : 0.0f };
-            const float pw = in[0] * in[0] + in[1] * in[1];
-            p.mixEnv += (pw > p.mixEnv ? p.tc (50.0f) : p.tc (400.0f)) * (pw - p.mixEnv);
-            for (int c = 0; c < 2; ++c)
-            {
-                p.splitSample (c, in[c], bands[c]);
-                for (int b = 0; b < prepBands; ++b)
-                {
-                    auto& e = p.env[(size_t) c][(size_t) b];
-                    const float v2 = bands[c][b] * bands[c][b];
-                    e += (v2 > e ? p.tc (attackMs[(size_t) b]) : p.tc (releaseMs[(size_t) b])) * (v2 - e);
-                }
-            }
-            if ((int) i % hop == 0)
-            {
-                mixDb.push_back (10.0f * std::log10 (p.mixEnv + 1e-12f));
-                for (int c = 0; c < 2; ++c)
-                    for (int b = 0; b < prepBands; ++b)
-                        rel[(size_t) c][(size_t) b].push_back (relDb (p.env[(size_t) c][(size_t) b], p.mixEnv));
-            }
-        }
-        BandStats st;
-        if (mixDb.empty())
-            return st;
-        const float gate = *std::max_element (mixDb.begin(), mixDb.end()) - 40.0f; // ignore silence
-        for (int c = 0; c < 2; ++c)
-            for (int b = 0; b < prepBands; ++b)
-            {
-                std::vector<float> v;
-                for (size_t k = 0; k < mixDb.size(); ++k)
-                    if (mixDb[k] > gate) v.push_back (rel[(size_t) c][(size_t) b][k]);
-                if (v.empty()) return st;
-                std::sort (v.begin(), v.end());
-                for (int q = 0; q < prepPoints; ++q)
-                    st.q[(size_t) c][(size_t) b][(size_t) q] = v[(size_t) ((v.size() - 1) * prepPercentiles[(size_t) q])];
-            }
-        st.valid = true;
-        return st;
-    }
-
 private:
-    // slow detectors: levelling, not catching single hits (fast ones made the delta sound gated)
-    static constexpr std::array<float, prepBands> attackMs { 200, 150, 120, 100, 80 }, releaseMs { 600, 500, 400, 400, 400 };
+    // slow, symmetric detectors (a true average, so levels compare with the calculated target): levelling,
+    // not catching single hits (fast ones made the delta sound gated)
+    static constexpr std::array<float, prepBands> averageMs { 400, 325, 260, 250, 240 };
+    static constexpr float mixMs = 250.0f;
 
     // band level relative to the rest of the mix (floored at 5 % of the mix: the envelopes have different speeds)
     static float relDb (float band, float mixPower) noexcept
@@ -240,9 +225,9 @@ private:
     std::array<std::array<float, prepBands>, 2> env {}, gainTarget {}, gainLin {};
     std::array<std::array<float, prepBands>, 2> centre {};
     std::array<float, prepBands> reduction {}, boost {};
-    float mixEnv = 0.0f;
+    std::array<float, 2> mixEnv {};
+    float targetSlope = -1.0f;
     int ctl = 0;
-    bool has = false;
 };
 
 } // namespace mm

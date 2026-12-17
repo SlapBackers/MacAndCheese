@@ -44,14 +44,14 @@ The plugin follows the signal in three steps:
 
 | Step | Controls | What it does |
 |---|---|---|
-| **1 Fix the mix** | Mono bass, Tame, Unclump | **Tame** dips resonances that ring out (soothe-style), only while they ring. **Unclump** levels 5 bands toward the reference's balance, slowly and both ways (mud blooming in a chorus comes down, a thin verse comes up), mid and side separately. **Mono bass** makes the low end mono below a chosen frequency. |
+| **1 Fix the mix** | Mono bass, Unclump, Tame | **Unclump** levels 5 bands toward a standard tilt (Slope, 3–6 dB per octave; 3 = pink noise), slowly and both ways (mud blooming in a chorus comes down, a thin verse comes up), mid and side separately, no reference needed. **Tame** dips resonances that ring out (soothe-style), only while they ring. **Mono bass** makes the low end mono below a chosen frequency. |
 | **2 Match** | Match | The reference's tone and loudness, computed on the fixed mix. 0 % = your mix, 100 % = fully matched. |
 | **3 Loudness** | Clip → Gain → Limiter | Each knob is **Auto** or manual. Auto clip shaves the peaks, auto gain matches the reference's loudness, auto limiter holds −1 dBTP. With the limiter off, the plugin tells you how much to push into your own limiter. |
 
 - **Level match**: hear the result at your track's own loudness, the fair comparison (louder always sounds better).
-- **Details**: EQ curve, Linear / Natural EQ, Mid / Side EQ, EQ smoothing, Max EQ, Tame and Unclump per band, Unclump range.
+- **Details**: EQ curve, Linear / Natural EQ, Mid / Side EQ, EQ smoothing, Max EQ, Tame and Unclump per band, Unclump slope, max boost and max cut.
 
-How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**.
+Every control in one table: **[Features](docs/FEATURES.md)**. How each part works, in more depth: **[How it works](docs/HOW-IT-WORKS.md)**.
 
 Re-learn after big mix changes. References and the learned match are saved with your project; loading a *new* reference after reopening needs a new Learn.
 
@@ -65,7 +65,7 @@ A real-time C++ port of Matchering's processing:
 | Matching EQ from averaged spectra, smoothed (LOWESS) | same, as a linear-phase FIR on Mid and Side, updated while you turn the knobs |
 | RMS correction passes | same |
 | "Hyrax" brickwall limiter | real-time port with ~5 ms lookahead and 4× true-peak detection |
-| — | Unclump: 5-band spectral leveller toward the reference |
+| — | Unclump: 5-band spectral leveller toward a standard slope |
 | — | Clipper before the limiter: [ClipOnly2](https://github.com/airwindows/airwindows) by Airwindows |
 
 Latency is reported to the host: about 140 ms at 48 kHz in Linear mode, about 55 ms in Natural mode (Tame's 43 ms included, always, so Tame can be automated).

@@ -39,7 +39,9 @@ MacAndCheeseProcessor::MacAndCheeseProcessor()
     pLevelMatch = apvts.getRawParameterValue ("levelMatch");
     pUnclump = apvts.getRawParameterValue ("unclump");
     pMonoBase = apvts.getRawParameterValue ("monoBase");
-    pUnclumpRange = apvts.getRawParameterValue ("unclumpRange");
+    pUnclumpSlope = apvts.getRawParameterValue ("unclumpSlope");
+    pUnclumpBoost = apvts.getRawParameterValue ("unclumpBoost");
+    pUnclumpCut = apvts.getRawParameterValue ("unclumpCut");
     for (int b = 0; b < mm::prepBands; ++b)
     {
         pBand[(size_t) b] = apvts.getRawParameterValue (bandIds[b]);
@@ -89,8 +91,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout MacAndCheeseProcessor::creat
     for (int b = 0; b < mm::prepBands; ++b)
         l.add (std::make_unique<F> (juce::ParameterID { bandIds[b], 1 }, bandNames[b], percent, 50.0f, // 50 % = normal
                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v - 50.0f) < 0.5f ? juce::String ("normal") : juce::String (juce::roundToInt (v)) + " %"; })));
-    l.add (std::make_unique<F> (juce::ParameterID { "unclumpRange", 1 }, "Unclump Range", juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 6.0f,
-                                juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (v, 1) + " dB"; })));
+    l.add (std::make_unique<F> (juce::ParameterID { "unclumpSlope", 1 }, "Unclump Slope", juce::NormalisableRange<float> (3.0f, 6.0f, 0.1f), 4.5f,
+                                juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB/oct"; })));
+    for (auto [id, name] : { std::pair { "unclumpBoost", "Unclump Max Boost" }, std::pair { "unclumpCut", "Unclump Max Cut" } })
+        l.add (std::make_unique<F> (juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 6.0f,
+                                    juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v < 0.05f ? juce::String ("never") : juce::String (v, 1) + " dB"; })));
     // Tame (resonances)
     l.add (std::make_unique<F> (juce::ParameterID { "tame", 1 }, "Tame", juce::NormalisableRange<float> (0.0f, mm::Tame::maxDepthDb, 0.1f), 0.0f, db));
     for (int b = 0; b < mm::prepBands; ++b)
@@ -149,7 +154,6 @@ void MacAndCheeseProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     prep.prepare (sampleRate, maxBlock);
     tame.prepare (sampleRate);
     deltaBuf.setSize (4, maxBlock);
-    applyPrepStats();
     clipThresholdDb.reset (sampleRate, 0.05);
     clipThresholdDb.setCurrentAndTargetValue (clipOffDb);
     clipGainCache = -1.0f;
@@ -273,12 +277,12 @@ void MacAndCheeseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             s[i] = m[i] - ri;
         }
 
-        // 1 FIX THE MIX: Mono bass -> Tame -> Unclump (dt/du: what Tame / Unclump remove, for Δ listening)
+        // 1 FIX THE MIX: Mono bass -> Unclump -> Tame (dt/du: what Tame / Unclump remove, for Δ listening)
         float* dt[2] = { deltaBuf.getWritePointer (0), deltaBuf.getWritePointer (1) };
         float* du[2] = { deltaBuf.getWritePointer (2), deltaBuf.getWritePointer (3) };
         prep.monoBass (s, n, prepSet.monoHz);
-        tame.process (m, s, n, tameSet, deltaT ? dt[0] : nullptr, deltaT ? dt[1] : nullptr);
         prep.process (m, s, n, prepSet, deltaU ? du[0] : nullptr, deltaU ? du[1] : nullptr);
+        tame.process (m, s, n, tameSet, deltaT ? dt[0] : nullptr, deltaT ? dt[1] : nullptr);
         midConv.process (m, n);
         sideConv.process (s, n);
 
@@ -388,14 +392,12 @@ void MacAndCheeseProcessor::loadReference (int slot, const juce::File& file)
                 mid[(size_t) i] = 0.5f * (st.getSample (0, i) + st.getSample (1, i));
                 side[(size_t) i] = 0.5f * (st.getSample (0, i) - st.getSample (1, i));
             }
-            const auto bands = mm::Prep::analyse (mid, side, config.sampleRate);
             {
                 const juce::ScopedLock sl (dataLock);
                 auto& s = slots[(size_t) slot];
                 s.ref = ref;
                 s.result = nullptr;
                 s.name = file.getFileNameWithoutExtension();
-                s.bands = bands;
             }
             resultsChanged = true;
             matchSlots ({ slot });
@@ -467,11 +469,9 @@ void MacAndCheeseProcessor::stopLearning()
         {
             auto t = std::make_shared<mm::TargetProfile> (
                 mm::analyzeTarget (mm::toStereoAtRate (buf, rate, config.sampleRate), config));
-            const auto tb = mm::Prep::analyse (t->mid, t->side, config.sampleRate);
             {
                 const juce::ScopedLock sl (dataLock);
                 track = t;
-                trackBands = tb;
             }
             matchSlots ({ 0, 1, 2 });
         }
@@ -557,12 +557,10 @@ void MacAndCheeseProcessor::checkLearnQuality()
 void MacAndCheeseProcessor::matchSlots (std::vector<int> which)
 {
     std::shared_ptr<mm::TargetProfile> t;
-    mm::BandStats tb;
     const double frac = currentFrac();
     {
         const juce::ScopedLock sl (dataLock);
         t = track;
-        tb = trackBands;
     }
     if (t == nullptr)
         return;
@@ -571,11 +569,9 @@ void MacAndCheeseProcessor::matchSlots (std::vector<int> which)
     for (int i : which)
     {
         std::shared_ptr<mm::ReferenceProfile> ref;
-        mm::BandStats rb;
         {
             const juce::ScopedLock sl (dataLock);
             ref = slots[(size_t) i].ref;
-            rb = slots[(size_t) i].bands; // one reference drives both the fix and the match
         }
         if (ref == nullptr)
             continue;
@@ -583,11 +579,10 @@ void MacAndCheeseProcessor::matchSlots (std::vector<int> which)
         {
             // the master is matched on the *prepped* track: run PREP offline on the learned audio first
             auto tgt = t;
-            if (set.active() && tb.valid)
+            if (set.active())
             {
                 mm::Prep p;
                 p.prepare (config.sampleRate, 512);
-                p.setStats (tb, rb);
                 auto m = t->mid, s = t->side;
                 p.monoBass (s.data(), (int) s.size(), set.monoHz);
                 p.process (m.data(), s.data(), (int) m.size(), set);
@@ -617,7 +612,9 @@ mm::PrepSettings MacAndCheeseProcessor::prepSettings() const
     mm::PrepSettings s;
     s.ratio = pUnclump->load();
     s.monoHz = pMonoBase->load();
-    s.rangeDb = pUnclumpRange->load();
+    s.slopeDb = pUnclumpSlope->load();
+    s.boostDb = pUnclumpBoost->load();
+    s.cutDb = pUnclumpCut->load();
     for (int b = 0; b < mm::prepBands; ++b)
         s.bands[(size_t) b] = pBand[(size_t) b]->load() / 50.0f; // 50 % = 1x (normal), 100 % = 2x
     return s;
@@ -630,12 +627,6 @@ mm::TameSettings MacAndCheeseProcessor::tameSettings() const
     for (int b = 0; b < mm::prepBands; ++b)
         s.bands[(size_t) b] = pTameBand[(size_t) b]->load() / 50.0f; // 50 % = normal, 100 % = 2x
     return s;
-}
-
-void MacAndCheeseProcessor::applyPrepStats()
-{
-    const juce::ScopedLock sl (dataLock);
-    prep.setStats (trackBands, slots[(size_t) getActiveSlot()].bands); // tables only; a torn read lasts one control tick
 }
 
 void MacAndCheeseProcessor::resmooth (double frac)
@@ -727,11 +718,6 @@ MacAndCheeseProcessor::Snapshot MacAndCheeseProcessor::getSnapshot() const
         s.message = "Press Learn and play your track";
     else if (! s.slots[(size_t) active].loaded)
         s.message = "Drop a song into reference " + slotNames[active];
-    else if (s.slots[(size_t) active].matched && pUnclump->load() > 0.0f && ! (trackBands.valid && slots[(size_t) active].bands.valid))
-    {
-        s.message = "Unclump has no data for this reference: reload it and Learn again (it was loaded or learned before v2.2)";
-        s.messageIsError = true;
-    }
     else if (s.slots[(size_t) active].matched)
         s.message = "Reference " + slotNames[active] + " matched - switch A / B / C to compare";
     return s;
@@ -751,7 +737,8 @@ void MacAndCheeseProcessor::timerCallback()
         applyActiveSlot();
 
     const auto ps = prepSettings();
-    juce::String key = juce::String (ps.ratio, 2) + ":" + juce::String ((int) ps.monoHz) + ":" + juce::String (active) + ":" + juce::String (ps.rangeDb, 1);
+    juce::String key = juce::String (ps.ratio, 2) + ":" + juce::String ((int) ps.monoHz) + ":" + juce::String (ps.slopeDb, 1)
+                       + ":" + juce::String (ps.boostDb, 1) + ":" + juce::String (ps.cutDb, 1);
     for (auto b : ps.bands) key << ":" << juce::String (b, 2);
     // Max EQ and EQ smoothing change the EQ, so the loudness match must follow them too
     key << ":" << juce::String (pMaxCorr->load(), 1) << ":" << juce::String (pSmoothing->load(), 3);
@@ -760,7 +747,6 @@ void MacAndCheeseProcessor::timerCallback()
     {
         lastPrepKey = key;
         prepChangedAt = now;
-        applyPrepStats();
     }
     else if (prepChangedAt > 0.0 && now - prepChangedAt > 500.0)
     {
@@ -861,7 +847,6 @@ void MacAndCheeseProcessor::applyActiveSlot()
         activeEqPeakDb = (float) src->eqPeakDb;
     }
     activeMatched = src != nullptr;
-    applyPrepStats();
     forceRebuild = true;
 }
 
@@ -942,20 +927,6 @@ namespace
         }
         return out;
     }
-    juce::MemoryBlock bandsBlob (const mm::BandStats& b)
-    {
-        return b.valid ? juce::MemoryBlock (&b.q, sizeof (b.q)) : juce::MemoryBlock();
-    }
-    mm::BandStats bandsFrom (const juce::var& v)
-    {
-        mm::BandStats b;
-        if (auto* mb = v.getBinaryData(); mb != nullptr && mb->getSize() == sizeof (b.q))
-        {
-            std::memcpy (&b.q, mb->getData(), sizeof (b.q));
-            b.valid = true;
-        }
-        return b;
-    }
     const juce::Identifier idState ("MatchMasterState"), idSlot ("Slot"), idRef ("Reference"), idResult ("Result");
     constexpr int stateVersion = 1;
 }
@@ -967,14 +938,12 @@ void MacAndCheeseProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.appendChild (apvts.copyState(), nullptr);
     {
         const juce::ScopedLock sl (dataLock);
-        root.setProperty ("trackBands", bandsBlob (trackBands), nullptr);
         for (int i = 0; i < numSlots; ++i)
         {
             const auto& slot = slots[(size_t) i];
             juce::ValueTree st (idSlot);
             st.setProperty ("index", i, nullptr);
             st.setProperty ("name", slot.name, nullptr);
-            st.setProperty ("bands", bandsBlob (slot.bands), nullptr);
             if (const auto& r = slot.ref)
             {
                 juce::ValueTree rt (idRef);
@@ -1035,9 +1004,19 @@ void MacAndCheeseProcessor::setStateInformation (const void* data, int size)
     if (! root.hasType (idState))
         return;
 
-    const auto params = root.getChildWithName (apvts.state.getType());
-    if (params.isValid())
-        apvts.replaceState (params.createCopy());
+    if (auto params = root.getChildWithName (apvts.state.getType()).createCopy(); params.isValid())
+    {
+        // v2.3 projects: Unclump's +/- Range becomes both Max boost and Max cut
+        const auto range = params.getChildWithProperty ("id", "unclumpRange");
+        if (range.isValid() && ! params.getChildWithProperty ("id", "unclumpCut").isValid())
+            for (auto* id : { "unclumpBoost", "unclumpCut" })
+            {
+                juce::ValueTree v ("PARAM");
+                v.setProperty ("id", id, nullptr).setProperty ("value", range["value"], nullptr);
+                params.appendChild (v, nullptr);
+            }
+        apvts.replaceState (params);
+    }
 
     std::array<Slot, numSlots> restored;
     for (const auto& st : root)
@@ -1049,7 +1028,6 @@ void MacAndCheeseProcessor::setStateInformation (const void* data, int size)
             continue;
         auto& slot = restored[(size_t) i];
         slot.name = st.getProperty ("name").toString();
-        slot.bands = bandsFrom (st["bands"]);
         const auto rt = st.getChildWithName (idRef);
         if (rt.isValid())
         {
@@ -1085,7 +1063,6 @@ void MacAndCheeseProcessor::setStateInformation (const void* data, int size)
     {
         const juce::ScopedLock sl (dataLock);
         slots = restored;
-        trackBands = bandsFrom (root["trackBands"]);
         track = nullptr;       // the learned audio itself is not stored in the project
         restoredFromProject = true;
     }

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <random>
 #include <numeric>
+#include <complex>
 
 namespace
 {
@@ -200,60 +201,103 @@ int tameTest()
     return failures;
 }
 
-// PREP / Unclump on a synthetic bad mix: a mud band (~250 Hz) that swells +8 dB for 1 s every 4 s,
-// against a reference whose mud is steady. Returns failures.
+// noise whose spectrum falls by slopeDb per octave, rounded off like Unclump's target (40 Hz, 12 kHz): about 11.9 s
+std::vector<float> tiltedNoise (double sr, float slopeDb, unsigned seed)
+{
+    constexpr int order = 19, n = 1 << order;
+    std::mt19937 rng (seed);
+    std::uniform_real_distribution<float> ph (0.0f, juce::MathConstants<float>::twoPi);
+    std::vector<std::complex<float>> spec ((size_t) n), out ((size_t) n);
+    for (int k = 1; k < n / 2; ++k)
+    {
+        const double f = k * sr / n, hp = std::pow (f / 40.0, 4.0), lp = std::pow (f / 12000.0, 4.0);
+        const double a = std::pow (f, -slopeDb / 6.02) * std::sqrt (hp / (1.0 + hp) / (1.0 + lp));
+        spec[(size_t) k] = std::polar ((float) a, ph (rng));
+        spec[(size_t) (n - k)] = std::conj (spec[(size_t) k]);
+    }
+    juce::dsp::FFT (order).perform (spec.data(), out.data(), true);
+    std::vector<float> x ((size_t) n);
+    float peak = 0;
+    for (int i = 0; i < n; ++i) peak = std::max (peak, std::abs (x[(size_t) i] = out[(size_t) i].real()));
+    for (auto& v : x) v *= 0.3f / peak;
+    return x;
+}
+
+// PREP / Unclump: the slope target, Max boost / Max cut, and levelling a mud band (~250 Hz) that swells
+// +8 dB for 1 s every 4 s. Returns failures.
 int prepTest()
 {
     int failures = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  PASS  " : "  FAIL  ") << what << "\n"; if (! ok) ++failures; };
     const double sr = 44100;
-    const int n = (int) (sr * 30);
-    auto make = [&] (bool swell, unsigned seed)
-    {
-        std::mt19937 rng (seed);
-        std::normal_distribution<float> nd;
-        juce::dsp::IIR::Filter<float> bp (juce::dsp::IIR::Coefficients<float>::makeBandPass (sr, 250.0, 1.0));
-        std::vector<float> m ((size_t) n), sd ((size_t) n);
-        float lp = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            lp += 0.3f * (nd (rng) - lp);
-            const float mudGain = swell && std::fmod (i / sr, 4.0) < 1.0 ? 2.5f : 1.0f;
-            m[(size_t) i] = 0.05f * lp + 0.08f * mudGain * bp.processSample (nd (rng));
-            sd[(size_t) i] = 0.01f * nd (rng);
-        }
-        return std::pair<std::vector<float>, std::vector<float>> (m, sd);
-    };
-    auto ref = make (false, 7), bad = make (true, 8);
-    const auto rs = mm::Prep::analyse (ref.first, ref.second, sr);
-    const auto ts = mm::Prep::analyse (bad.first, bad.second, sr);
-    auto spread = [] (const mm::BandStats& st) { return st.q[0][1][3] - st.q[0][1][0]; }; // mid, Mud band: p95 - p50
-    struct Run { mm::BandStats st; std::array<float, mm::prepBands> cut, up; float change; };
-    auto run = [&] (std::pair<std::vector<float>, std::vector<float>> x, float ratio, float rangeDb)
+    struct Run { std::array<float, mm::prepBands> cut, up; std::vector<float> m; float change; };
+    auto run = [&] (std::vector<float> m, float ratio, float slope, float boost, float cut)
     {
         mm::Prep p;
         p.prepare (sr, 512);
-        p.setStats (ts, rs);
         mm::PrepSettings set;
         set.ratio = ratio;
-        set.rangeDb = rangeDb;
-        const auto dry = x.first;
-        p.process (x.first.data(), x.second.data(), n, set);
+        set.slopeDb = slope;
+        set.boostDb = boost;
+        set.cutDb = cut;
+        const auto dry = m;
+        std::vector<float> s (m.size(), 0.0f);
+        const int settle = (int) (sr * 4); // detectors and gains settle first
+        p.process (m.data(), s.data(), settle, set);
+        p.popReduction();
+        p.popBoost();
+        p.process (m.data() + settle, s.data() + settle, (int) m.size() - settle, set);
         float change = 0;
-        for (int i = 0; i < n; ++i) change = std::max (change, std::abs (x.first[(size_t) i] - dry[(size_t) i]));
-        const auto cut = p.popReduction();
-        return Run { mm::Prep::analyse (x.first, x.second, sr), cut, p.popBoost(), change };
+        for (size_t i = 0; i < m.size(); ++i) change = std::max (change, std::abs (m[i] - dry[i]));
+        const auto c = p.popReduction();
+        return Run { c, p.popBoost(), m, change };
     };
-    const auto mild = run (bad, 2.0f, 12.0f), hard = run (bad, mm::PrepSettings::infRatio, 12.0f), capped = run (bad, mm::PrepSettings::infRatio, 3.0f);
-    std::cout << "  info  Unclump, Mud band swell (p95-p50): reference " << juce::String (spread (rs), 1) << " dB, bad mix "
-              << juce::String (spread (ts), 1) << " dB -> 2:1 " << juce::String (spread (mild.st), 1) << " dB, inf:1 "
-              << juce::String (spread (hard.st), 1) << " dB\n";
-    check (spread (mild.st) < spread (ts) - 0.5f, "Unclump 2:1 evens out a swelling mud band (slowly: a 1 s swell is only partly caught)");
-    check (spread (hard.st) < spread (mild.st) - 0.5f, "Unclump inf:1 levels harder than 2:1 (too much is possible)");
-    float most = 0;
-    for (int b = 0; b < mm::prepBands; ++b) most = std::max ({ most, capped.cut[(size_t) b], capped.up[(size_t) b] });
-    check (most <= 3.01f, "Range 3 dB: no band moves more than 3 dB (" + juce::String (most, 2) + " dB)");
-    check (run (bad, 1.0f, 12.0f).change == 0.0f, "Unclump 1:1 (off): output = input");
+    auto most = [] (const Run& r) { float x = 0; for (int b = 0; b < mm::prepBands; ++b) x = std::max ({ x, r.cut[(size_t) b], r.up[(size_t) b] }); return x; };
+
+    const auto on45 = tiltedNoise (sr, 4.5f, 3), pink = tiltedNoise (sr, 3.0f, 4);
+    const auto same = run (on45, mm::PrepSettings::infRatio, 4.5f, 12, 12);
+    check (most (same) < 1.5f, "Unclump inf:1: a mix already on the 4.5 dB/oct slope is left about alone (moves "
+                                   + juce::String (most (same), 2) + " dB at most)");
+    const auto bright = run (pink, mm::PrepSettings::infRatio, 4.5f, 12, 12);
+    std::cout << "  info  pink noise toward 4.5 dB/oct: Bottom +" << juce::String (bright.up[0], 1) << " dB, Fizz -" << juce::String (bright.cut[4], 1) << " dB\n";
+    check (bright.up[0] > 1.0f && bright.cut[4] > 1.0f, "Unclump: pink noise (brighter than 4.5 dB/oct) gets its bottom lifted and its top pulled down");
+    const auto cutOnly = run (pink, mm::PrepSettings::infRatio, 4.5f, 0, 12), boostOnly = run (pink, mm::PrepSettings::infRatio, 4.5f, 12, 0);
+    float lifted = 0, cutDown = 0;
+    for (int b = 0; b < mm::prepBands; ++b) { lifted = std::max (lifted, cutOnly.up[(size_t) b]); cutDown = std::max (cutDown, boostOnly.cut[(size_t) b]); }
+    check (lifted < 0.01f && cutOnly.cut[4] > 1.0f, "Max boost 0: Unclump only cuts");
+    check (cutDown < 0.01f && boostOnly.up[0] > 1.0f, "Max cut 0: Unclump only boosts");
+    const auto capped = run (pink, mm::PrepSettings::infRatio, 6.0f, 3, 3);
+    check (most (capped) <= 3.01f, "Max boost / cut 3 dB: no band moves more than 3 dB (" + juce::String (most (capped), 2) + " dB)");
+    check (run (pink, 1.0f, 4.5f, 12, 12).change == 0.0f, "Unclump 1:1 (off): output = input");
+
+    // a swelling mud band: how much louder is it during the swell than between swells (dB)
+    const int n = (int) (sr * 30);
+    std::mt19937 rng (8);
+    std::normal_distribution<float> nd;
+    juce::dsp::IIR::Filter<float> bp (juce::dsp::IIR::Coefficients<float>::makeBandPass (sr, 250.0, 1.0));
+    std::vector<float> bad ((size_t) n);
+    float lp = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        lp += 0.3f * (nd (rng) - lp);
+        bad[(size_t) i] = 0.05f * lp + 0.08f * (std::fmod (i / sr, 4.0) < 1.0 ? 2.5f : 1.0f) * bp.processSample (nd (rng));
+    }
+    auto swell = [&] (const std::vector<float>& x)
+    {
+        juce::dsp::IIR::Filter<float> f (juce::dsp::IIR::Coefficients<float>::makeBandPass (sr, 250.0, 1.0));
+        double in = 0, out = 0;
+        for (int i = (int) (sr * 8); i < n; ++i)
+        {
+            const float y = f.processSample (x[(size_t) i]);
+            const double t = std::fmod (i / sr, 4.0);
+            if (t >= 0.5 && t < 1.0) in += y * y; else if (t >= 2.0) out += y * y;
+        }
+        return (float) (10.0 * std::log10 ((in / 0.5) / (out / 2.0)));
+    };
+    const float before = swell (bad), mild = swell (run (bad, 2.0f, 4.5f, 12, 12).m), hard = swell (run (bad, mm::PrepSettings::infRatio, 4.5f, 12, 12).m);
+    std::cout << "  info  Unclump, mud swell: " << juce::String (before, 1) << " dB -> 2:1 " << juce::String (mild, 1) << " dB, inf:1 " << juce::String (hard, 1) << " dB\n";
+    check (mild < before - 0.5f, "Unclump 2:1 evens out a swelling mud band (slowly: a 1 s swell is only partly caught)");
+    check (hard < mild - 0.5f, "Unclump inf:1 levels harder than 2:1 (too much is possible)");
     return failures;
 }
 

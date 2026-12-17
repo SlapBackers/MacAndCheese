@@ -2,6 +2,15 @@
 
 Download the plugin from the [Releases page](https://github.com/SlapBackers/MacAndCheese/releases).
 
+## v2.4.0 — Unclump levels toward a slope (unreleased)
+
+- **Unclump no longer uses the reference.** It levels each band toward a standard tilt: **Slope**, 3–6 dB per octave (3 = pink noise, default 4.5 = a typical modern master), rounded off below 40 Hz and above 12 kHz. Works from the first second, without a reference or Learn.
+- **Max boost** and **Max cut** (0–12 dB each) replace the ±Range: boost only, cut only, or both, with separate amounts. Projects saved with v2.3 load their Range into both.
+- The sides are levelled against the sides' own level (width unchanged); the sides' Bottom band and a nearly silent channel are left alone.
+- Chain order: Mono bass → **Unclump → Tame**.
+- Unclump's detectors now take a true average, so levels compare with the calculated target.
+- Leaner: the per-reference band statistics, and their storage in the project, are gone.
+
 ## v2.3.0 — Tame
 
 - **Tame**: soothe-style resonance taming in 1 Fix the mix (Mono bass → Tame → Unclump). It dips narrow peaks that ring out above the surrounding spectrum, only while they ring.

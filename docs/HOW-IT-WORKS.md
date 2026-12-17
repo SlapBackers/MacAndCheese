@@ -4,10 +4,10 @@ Matchering takes a finished track and a reference and returns one master. Mac an
 
 ```
 your track ─► 1 FIX THE MIX ───────────────► 2 MATCH ──────────────► 3 LOUDNESS ─────────────────► out
-              Mono bass → Tame → Unclump   Match EQ (Mid / Side)   Clip → Gain → Limiter
+              Mono bass → Unclump → Tame   Match EQ (Mid / Side)   Clip → Gain → Limiter
               (live, per band)           + loudness match        (each Auto or manual)
                     ▲                          ▲                        ▲
-                    └────── all driven by what Learn measured on your track and the reference ──┘
+                    └── Fix: a standard slope and your track itself; Match and Loudness: the reference ──┘
 ```
 
 Everything runs in Mid / Side: **Mid** is what both speakers share (vocals, kick, bass), **Side** is what differs between them (width, reverb, wide guitars).
@@ -38,16 +38,17 @@ References are analysed the moment you drop them in, from the whole file.
 - Adds about 43 ms of latency, always (even at 0 %), so automating Tame never makes the DAW re-align tracks mid-song.
 - Unlike Unclump and Match, Tame doesn't use the reference yet (see the [roadmap](../ROADMAP.md)), and the match is computed without it.
 
-**Unclump** (a spectral leveller, the part Matchering doesn't have). A static EQ can't fix mud that only blooms in the chorus, or a thin verse next to a thick chorus. Unclump keeps each band's balance steady, slowly, in both directions:
+**Unclump** (a spectral leveller, the part Matchering doesn't have; it runs before Tame). A static EQ can't fix mud that only blooms in the chorus, or a thin verse next to a thick chorus. Unclump levels each band toward a standard tilt, slowly, in both directions. It needs no reference and no Learn:
 
 1. Mid and Side are split into 5 bands with phase-aligned Linkwitz-Riley crossovers (they sum back flat): **Bottom** < 120 Hz < **Mud** < 500 Hz < **Body** < 2.5 kHz < **Bite** < 5 kHz < **Fizz**.
-2. Each band's level is followed slowly (about 0.1–0.2 s up, 0.4–0.6 s down) **relative to the rest of the mix**. When the whole song gets louder, nothing happens; when one band swells or thins out against the others, it moves.
-3. During Learn, the plugin stores where each band usually sits in the reference.
-4. Live, each band is levelled toward that: pulled down when it swells, lifted when it thins out.
+2. Each band's level is averaged slowly (about 0.25–0.4 s) **relative to the rest of its channel**. When the whole song gets louder, nothing happens; when one band swells or thins out against the others, it moves.
+3. The target is where each band would sit if the spectrum fell by **Slope** dB per octave, rounded off below 40 Hz and above 12 kHz (so sub rumble and hiss are never lifted). 3 dB/oct is pink noise; 4.5 dB/oct is the tilt analysers such as Voxengo SPAN use for modern masters.
+4. Live, each band is levelled toward it: pulled down when it sits above, lifted when it sits below. The sides are levelled against the sides' own total, so the stereo width stays as it is; the sides' Bottom band is left alone (bass belongs in the middle), and so is a nearly silent channel (a mono track's sides).
 
-- **Unclump** (main window): the ratio. 1:1 = off, 2:1 = halfway to the reference's level, ∞:1 = every band glued to it. Pushed hard the mix goes flat and lifeless: turn it up until you hear that, then back off.
-- **Per band** (Details): where it levels harder (up to 2×, never past the reference) or softer (0 % = off in that band). 50 % = normal.
-- **Range** (Details): the furthest a band may move, up or down (0–12 dB, default ±6).
+- **Unclump** (main window): the ratio. 1:1 = off, 2:1 = halfway to the slope, ∞:1 = every band glued to it. Pushed hard the mix goes flat and lifeless: turn it up until you hear that, then back off.
+- **Slope** (Details): the tilt to level toward, 3–6 dB/oct (default 4.5). Lower is brighter, higher is darker.
+- **Max boost** and **Max cut** (Details): the furthest a band may be lifted / pulled down, 0–12 dB each (default 6). Max boost 0 = cut only, Max cut 0 = boost only.
+- **Per band** (Details): where it levels harder (up to 2×, never past the slope) or softer (0 % = off in that band). 50 % = normal.
 - The band meters show each band's move live (lifts up, cuts down); **Δ** plays the difference.
 
 The match (step 2) is computed on the **fixed** track, so the EQ doesn't try to correct what Unclump already handled.
@@ -85,7 +86,7 @@ Matchering ends with its "Hyrax" limiter. Mac and Cheese splits that end into th
 
 ## What is saved with your project
 
-The references' analysis, the learned match and Unclump's statistics are saved in the project, so everything sounds the same after reopening. The learned audio itself isn't stored, so loading a *new* reference needs a new Learn.
+The references' analysis and the learned match are saved in the project, so everything sounds the same after reopening. The learned audio itself isn't stored, so loading a *new* reference needs a new Learn.
 
 ## Source map
 

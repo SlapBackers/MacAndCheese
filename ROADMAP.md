@@ -40,7 +40,8 @@ Mono bass → Unclump → Tame          →     Match EQ → Character → Clipp
 
 ### v2.4: Fix against a standard, then match
 - **Unclump levels toward a slope**, not toward the reference: a **Slope** setting from 3 dB/oct (pink noise) to 6 dB/oct, **default 4.5** (the tilt analysers such as Voxengo SPAN use for modern masters). Rounded off below 40 Hz and above 12 kHz, so it never lifts sub rumble or hiss. Works without a reference; still optional.
-- **No more double correction**: Learn records your track *after* Unclump and Tame, so Match only corrects what Fix left. If you move a Fix knob after Learn, the plugin says "Fix changed: Learn again". (Today Learn records before Fix, so Unclump and Match can both correct the same band.)
+- **Max boost and Max cut** (0–12 dB each) replace Unclump's ±Range: boost only, cut only, or both, with separate amounts.
+- **Match accounts for Tame**: Match is already computed on the track as Unclump left it; Tame should be included too, so Match never boosts back what Tame cut.
 - **Order in Fix becomes Mono bass → Unclump → Tame**: set the tone first, then cut what still rings.
 - **Tame, more control**: separate **Mid depth** and **Side depth** (dB), to cut harsh cymbals and reverb in the sides without touching the vocal; a **focus range** (Low and High limits in Hz) so Tame only works where you point it.
 - **No reference loaded?** The slot says "Load a reference track to match" instead of silently doing nothing.
@@ -74,7 +75,7 @@ Mono bass → Unclump → Tame          →     Match EQ → Character → Clipp
 ## Known limits today
 - After reopening a project, loading a *new* reference needs a new Learn.
 - Learn quality thresholds are first guesses and will be tuned on real songs.
-- Unclump and Match can correct the same band twice (fixed in v2.4).
+- Match is computed without Tame's cuts (fixed in v2.4).
 - VST3 only. macOS build not notarised (see the README for the one-line install fix). Windows and Linux builds are untested in a DAW.
 
 Suggestions are welcome: open an issue on GitHub.
