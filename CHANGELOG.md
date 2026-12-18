@@ -2,7 +2,7 @@
 
 Download the plugin from the [Releases page](https://github.com/SlapBackers/MacAndCheese/releases).
 
-## v2.4.0 — Unclump levels toward a slope (unreleased)
+## v2.4.0 — Unclump levels toward a slope
 
 - **Unclump no longer uses the reference.** It levels each band toward a standard tilt: **Slope**, 3–6 dB per octave (3 = pink noise, default 4.5 = a typical modern master), rounded off below 40 Hz and above 12 kHz. Works from the first second, without a reference or Learn.
 - **Max boost** and **Max cut** (0–12 dB each) replace the ±Range: boost only, cut only, or both, with separate amounts. Projects saved with v2.3 load their Range into both.

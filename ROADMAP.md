@@ -32,30 +32,29 @@ Mono bass → Unclump → Tame          →     Match EQ → Character → Clipp
 | v2.2.1 | Per-band Unclump (50 % = match), band meters show boosts, signal levels checked stage by stage |
 | v2.2.2 | Smaller window (fits laptop screens), one clearly named download, leaner code |
 | v2.2.3 | Windows and Linux builds (GitHub Actions), Max boost, Clip up to 9 dB, How it works page |
-| v2.3 *(pre-release)* | **Tame** (soothe-style resonance cuts, 0–24 dB, per-band detail, Δ listen), **Unclump as a slow spectral leveller** (ratio and range), EQ smoothing in octaves, **knobs you have to dial back**: Match 0–100 %, everything else in plain units |
+| v2.3 | **Tame** (soothe-style resonance cuts, 0–24 dB, per-band detail, Δ listen), **Unclump as a slow spectral leveller** (ratio and range), EQ smoothing in octaves, **knobs you have to dial back**: Match 0–100 %, everything else in plain units |
+| v2.4 | **Unclump levels toward a slope** (3–6 dB/oct, default 4.5; no reference needed), separate **Max boost / Max cut**, Unclump before Tame, [Features](docs/FEATURES.md) page |
 
 **Design rule**: no knob stops at a "correct" amount. Match stays 0–100 %; the rest is in plain units (dB, ratio, octaves, Hz) and, pushed hard, must clearly sound wrong, so you have to listen.
 
 ## Next
 
-### v2.4: Fix against a standard, then match
-- **Unclump levels toward a slope**, not toward the reference: a **Slope** setting from 3 dB/oct (pink noise) to 6 dB/oct, **default 4.5** (the tilt analysers such as Voxengo SPAN use for modern masters). Rounded off below 40 Hz and above 12 kHz, so it never lifts sub rumble or hiss. Works without a reference; still optional.
-- **Max boost and Max cut** (0–12 dB each) replace Unclump's ±Range: boost only, cut only, or both, with separate amounts.
+### v2.5: A window that explains itself, and more Tame
+- **No manual needed**: a status line that always says the next step, a plain subtitle under every control ("even out the tone", "remove ringing"), one live sentence per section ("Lifting Bottom 2 dB, pulling Fizz down 3 dB"), reference slots inside 2 Match, a "more" panel per section instead of one Details panel, and a **?** button to the [Features](docs/FEATURES.md) page.
 - **Match accounts for Tame**: Match is already computed on the track as Unclump left it; Tame should be included too, so Match never boosts back what Tame cut.
-- **Order in Fix becomes Mono bass → Unclump → Tame**: set the tone first, then cut what still rings.
 - **Tame, more control**: separate **Mid depth** and **Side depth** (dB), to cut harsh cymbals and reverb in the sides without touching the vocal; a **focus range** (Low and High limits in Hz) so Tame only works where you point it.
 - **No reference loaded?** The slot says "Load a reference track to match" instead of silently doing nothing.
 
-### v2.5: Character
+### v2.6: Character
 - **Character stage** (Airwindows), with each stage fed at the right level: **Point** (punch), **PowerSag**, **Channel9** (console colour, drive), **Acceleration2 / Slew** (tame harshness or add grit), **Stonefire** (Air / Fire / Stone tone after the match).
 
-### v2.6: Presets and references
+### v2.7: Presets and references
 - **Your own presets** as starting points.
 - **A+B+C average** profile: match the average of your three references, which is more robust than one song.
 - **Vinyl preset**: ToVinyl4 with the limiter off.
 - Load a new reference after reopening a project without re-learning (store a compact version of the learned track).
 
-### v2.7: Metering
+### v2.8: Metering
 - Metering inspired by bx_meter: a moving dynamic-range readout that turns from green to red, plus LUFS and true peak.
 - Spectrum overlay: your track vs the reference and the Unclump slope.
 
@@ -75,7 +74,7 @@ Mono bass → Unclump → Tame          →     Match EQ → Character → Clipp
 ## Known limits today
 - After reopening a project, loading a *new* reference needs a new Learn.
 - Learn quality thresholds are first guesses and will be tuned on real songs.
-- Match is computed without Tame's cuts (fixed in v2.4).
+- Match is computed without Tame's cuts (fixed in v2.5).
 - VST3 only. macOS build not notarised (see the README for the one-line install fix). Windows and Linux builds are untested in a DAW.
 
 Suggestions are welcome: open an issue on GitHub.
